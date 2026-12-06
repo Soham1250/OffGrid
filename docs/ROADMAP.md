@@ -1,0 +1,7 @@
+# Development gates
+0. Bootstrap: buildable Android shell, capability check, permission flow, pure Kotlin boundaries, fake transport, docs; Gradle build and tests.
+1. Direct BLE: two physical phones discover, connect, exchange test text both ways, fragment long UTF-8 messages, reconnect. Explicit developer-only plaintext warning.
+2. Mesh: controlled flooding, persistent queue, dedup, expiry, recipient ACK, sync; simulate A-B-C, cycles, partitions, restart and ACK loss; then demonstrate 3 real phones.
+3. Security: verified offline contacts, authenticated encryption and ACKs, protected keys, tamper/replay tests; enable private chat only after verification.
+4. UX and reliability: chat, nearby, diagnostics, user-started foreground service, permission failures, Bluetooth toggles, screen-off tests; optional signed public SOS only if core stable.
+5. Submission: measured benchmarks, reproducible offline demo, APK, README, architecture, short pitch and limitations. Verify actual hackathon rules and deadlines before submission. No fabricated results.
