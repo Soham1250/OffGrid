@@ -9,9 +9,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.nio.charset.CharacterCodingException
-
-internal const val MAX_TEST_TEXT_BYTES = 2048
 
 /** Owned by one GATT session on the main thread. */
 internal class GattTextLink(private val write: suspend (ByteArray) -> Unit) : Transport {
@@ -24,7 +21,7 @@ internal class GattTextLink(private val write: suspend (ByteArray) -> Unit) : Tr
     var mtu = BleFrames.DEFAULT_MTU
 
     override fun send(frame: ByteArray): SendResult {
-        if (frame.size !in 1..MAX_TEST_TEXT_BYTES) return SendResult.INVALID_SIZE
+        if (frame.size !in 1..Transport.MAX_FRAME_BYTES) return SendResult.INVALID_SIZE
         if (closed || ending) return SendResult.CLOSED
         return if (outgoing.trySend(frame.copyOf()).isSuccess) {
             SendResult.ACCEPTED
@@ -46,12 +43,11 @@ internal class GattTextLink(private val write: suspend (ByteArray) -> Unit) : Tr
                 close()
                 true
             }
-            is BleFrames.Result.Complete ->
-                result.frame.size <= MAX_TEST_TEXT_BYTES && incoming.trySend(result.frame).isSuccess
+            is BleFrames.Result.Complete -> incoming.trySend(result.frame).isSuccess
         }
     }
 
-    suspend fun exchange(onText: (String) -> Unit): Unit = coroutineScope {
+    suspend fun exchange(runSession: suspend () -> Unit): Unit = coroutineScope {
         val writer = launch {
             try {
                 for (frame in outgoing) {
@@ -63,15 +59,7 @@ internal class GattTextLink(private val write: suspend (ByteArray) -> Unit) : Tr
             }
         }
         try {
-            while (true) {
-                val frame = receive() ?: break
-                val text = try {
-                    frame.decodeToString(throwOnInvalidSequence = true)
-                } catch (_: CharacterCodingException) {
-                    throw BleFailure("Peer sent invalid UTF-8.")
-                }
-                onText(text)
-            }
+            runSession()
         } finally {
             writer.cancel()
         }

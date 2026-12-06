@@ -2,6 +2,7 @@ package dev.relay
 
 import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -15,16 +16,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,13 +39,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.relay.bluetooth.BluetoothReadiness
 import dev.relay.bluetooth.DirectBle
 import dev.relay.bluetooth.DirectBleState
-import dev.relay.bluetooth.MAX_TEST_TEXT_BYTES
 import dev.relay.bluetooth.checkBluetoothReadiness
 import dev.relay.bluetooth.nearbyPermissions
+import dev.relay.crypto.MAX_TEXT_BYTES
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -47,8 +56,13 @@ class MainActivity : ComponentActivity() {
     private val bluetoothScope = CoroutineScope(Dispatchers.Main.immediate)
     private val directBle by lazy { DirectBle(applicationContext, bluetoothScope) }
     private var readiness by mutableStateOf(BluetoothReadiness.CHECKING)
+    private val preferences by lazy { getSharedPreferences("relay_onboarding", MODE_PRIVATE) }
+    private var meshAccepted by mutableStateOf(false)
     private val permissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
+    ) { refreshReadiness() }
+    private val enableRequest = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
     ) { refreshReadiness() }
 
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
@@ -59,15 +73,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        meshAccepted = preferences.getBoolean("accept_mesh_preview_v1", false)
         setContent {
-            MaterialTheme {
-                StatusScreen(
+            MaterialTheme(
+                colorScheme = if (isSystemInDarkTheme()) {
+                    darkColorScheme(primary = Color(0xFF80D7C1))
+                } else {
+                    lightColorScheme(primary = Color(0xFF11665C), surface = Color(0xFFF5F9F7))
+                },
+            ) {
+                HomeScreen(
                     readiness = readiness,
                     ble = directBle.state.collectAsState().value,
-                    host = directBle::host,
-                    find = directBle::find,
+                    meshAccepted = meshAccepted,
+                    acceptMesh = { setMeshParticipation(true) },
+                    declineMesh = { setMeshParticipation(false) },
+                    host = { if (meshAccepted && readiness == BluetoothReadiness.READY) directBle.host() },
+                    find = {
+                        if (meshAccepted && readiness.canConnect()) directBle.find()
+                    },
                     stop = directBle::endSession,
                     send = directBle::send,
+                    confirmPeer = directBle::confirmPeer,
                     requestPermissions = ::requestNearbyPermissions,
                     openAppSettings = {
                         startActivity(Intent(
@@ -75,9 +102,7 @@ class MainActivity : ComponentActivity() {
                             Uri.fromParts("package", packageName, null),
                         ))
                     },
-                    openBluetoothSettings = {
-                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    },
+                    enableBluetooth = ::requestEnableBluetooth,
                 )
             }
         }
@@ -112,8 +137,27 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshReadiness() {
         readiness = checkBluetoothReadiness()
-        if (readiness != BluetoothReadiness.READY && readiness != BluetoothReadiness.NO_ADVERTISING) {
-            directBle.stop()
+        if (!readiness.canConnect()) directBle.stop()
+    }
+
+    private fun setMeshParticipation(accepted: Boolean) {
+        if (accepted && !readiness.canConnect()) return
+        meshAccepted = accepted
+        preferences.edit().putBoolean("accept_mesh_preview_v1", accepted).apply()
+        if (!accepted) directBle.stop()
+    }
+
+    private fun requestEnableBluetooth() {
+        if (checkBluetoothReadiness() != BluetoothReadiness.BLUETOOTH_OFF) {
+            refreshReadiness()
+            return
+        }
+        try {
+            enableRequest.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        } catch (_: SecurityException) {
+            refreshReadiness()
         }
     }
 
@@ -129,17 +173,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun BluetoothReadiness.canConnect() =
+    this == BluetoothReadiness.READY || this == BluetoothReadiness.NO_ADVERTISING
+
 @Composable
-private fun StatusScreen(
+private fun HomeScreen(
     readiness: BluetoothReadiness,
     ble: DirectBleState,
+    meshAccepted: Boolean,
+    acceptMesh: () -> Unit,
+    declineMesh: () -> Unit,
     host: () -> Unit,
     find: () -> Unit,
     stop: () -> Unit,
     send: (String) -> Unit,
+    confirmPeer: () -> Unit,
     requestPermissions: () -> Unit,
     openAppSettings: () -> Unit,
-    openBluetoothSettings: () -> Unit,
+    enableBluetooth: () -> Unit,
 ) {
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -150,11 +201,8 @@ private fun StatusScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Relay", style = MaterialTheme.typography.headlineLarge)
-            Text("Direct Bluetooth test", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Developer prototype. Test text is sent as plaintext. Use test data only.",
-                color = MaterialTheme.colorScheme.error,
-            )
+            Text("Offline messaging for nearby devices", style = MaterialTheme.typography.titleLarge)
+            Text("Talk directly over Bluetooth without Wi-Fi, mobile data, or an account.")
             Text(
                 when (readiness) {
                     BluetoothReadiness.CHECKING -> "Checking Bluetooth…"
@@ -173,45 +221,81 @@ private fun StatusScreen(
                     TextButton(onClick = openAppSettings) { Text("Open app settings") }
                 }
                 BluetoothReadiness.BLUETOOTH_OFF -> {
-                    Button(onClick = openBluetoothSettings) { Text("Open Bluetooth settings") }
+                    Button(onClick = enableBluetooth) { Text("Turn on Bluetooth") }
                 }
                 BluetoothReadiness.READY, BluetoothReadiness.NO_ADVERTISING -> {
-                    Text(ble.status)
-                    if (ble.active) {
-                        Button(onClick = stop) { Text("Stop session") }
+                    if (!meshAccepted) {
+                        MeshConsent(acceptMesh, declineMesh)
                     } else {
-                        if (readiness == BluetoothReadiness.READY) {
-                            Button(onClick = host) { Text("Host connection") }
+                        Text("Direct connection", style = MaterialTheme.typography.titleMedium)
+                        Text(ble.status)
+                        if (ble.active) {
+                            TextButton(onClick = stop) { Text("Stop session") }
+                        } else {
+                            if (readiness == BluetoothReadiness.READY) {
+                                Button(onClick = host) { Text("Host connection") }
+                            }
+                            Button(onClick = find) { Text("Find host") }
                         }
-                        Button(onClick = find) { Text("Find host") }
-                    }
-                    if (ble.connected) TestMessageInput(ble.sendStatus, send)
-                    ble.received?.let {
-                        Text("Last received", style = MaterialTheme.typography.titleMedium)
-                        Text(it)
+                        if (ble.verified) {
+                            TestMessageInput(ble.sendStatus, ble.sending, send)
+                            ble.received?.let {
+                                Text("Last received", style = MaterialTheme.typography.titleMedium)
+                                Text(it)
+                            }
+                        } else if (ble.connected) {
+                            ble.fingerprint?.let { fingerprint ->
+                                Text("Compare the entire fingerprint on both screens. Confirm only if they match.")
+                                SelectionContainer {
+                                    Text(fingerprint, fontFamily = FontFamily.Monospace)
+                                }
+                                if (!ble.confirmedHere) {
+                                    Button(onClick = confirmPeer, enabled = !ble.sending) {
+                                        Text("Fingerprints match")
+                                    }
+                                }
+                                ble.sendStatus?.let { Text(it) }
+                            }
+                        }
                     }
                 }
                 else -> Unit
             }
+            if (meshAccepted) TextButton(onClick = declineMesh) { Text("Withdraw mesh participation") }
         }
     }
 }
 
 @Composable
-private fun TestMessageInput(status: String?, send: (String) -> Unit) {
+private fun MeshConsent(accept: () -> Unit, decline: () -> Unit) {
+    var declined by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Participate in the mesh", style = MaterialTheme.typography.titleMedium)
+            Text("When mesh forwarding is available, your phone can pass encrypted messages between nearby devices.")
+            Text("This preview supports direct connections. To continue, agree to participate in the mesh when it is available.")
+            Button(onClick = accept) { Text("Accept and continue") }
+            TextButton(onClick = { decline(); declined = true }) { Text("Not now") }
+            if (declined) Text("Accept mesh participation to use Relay.")
+        }
+    }
+}
+
+@Composable
+private fun TestMessageInput(status: String?, sending: Boolean, send: (String) -> Unit) {
     var draft by remember { mutableStateOf("") }
     val bytes = draft.encodeToByteArray().size
     OutlinedTextField(
         value = draft,
-        onValueChange = { if (it.length <= MAX_TEST_TEXT_BYTES) draft = it },
+        onValueChange = { if (it.length <= MAX_TEXT_BYTES) draft = it },
         label = { Text("Test message") },
-        supportingText = { Text("$bytes / $MAX_TEST_TEXT_BYTES UTF-8 bytes") },
-        isError = bytes > MAX_TEST_TEXT_BYTES,
+        supportingText = { Text("$bytes / $MAX_TEXT_BYTES UTF-8 bytes") },
+        isError = bytes > MAX_TEXT_BYTES,
         maxLines = 3,
     )
     Button(
         onClick = { send(draft) },
-        enabled = bytes in 1..MAX_TEST_TEXT_BYTES,
+        enabled = !sending && bytes in 1..MAX_TEXT_BYTES,
     ) { Text("Send test message") }
     TextButton(onClick = { draft = "Long test café 🌍 ".repeat(85).trimEnd() }) {
         Text("Use long sample")

@@ -166,7 +166,7 @@ function Start-Simulation {
                 if ($bluetooth -notmatch '(?m)^\s*state: ON\s*$') { $ready = $false }
             }
             if ($ready) {
-                Write-Output 'Ready. Tap Host connection on Relay_A and Find host on Relay_B.'
+                Write-Output 'Ready. Complete Relay setup, then host on Relay_A and find the host on Relay_B.'
                 return
             }
             Start-Sleep -Seconds 2

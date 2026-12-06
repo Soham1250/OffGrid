@@ -9,16 +9,23 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.ParcelUuid
+import dev.relay.crypto.DirectEncryption
+import dev.relay.crypto.DirectKeys
+import dev.relay.crypto.MAX_TEXT_BYTES
+import dev.relay.crypto.SecureProtocolException
 import dev.relay.transport.Transport.SendResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
 import java.util.UUID
 
@@ -26,6 +33,10 @@ internal data class DirectBleState(
     val status: String = "Choose a role to start.",
     val active: Boolean = false,
     val connected: Boolean = false,
+    val fingerprint: String? = null,
+    val confirmedHere: Boolean = false,
+    val verified: Boolean = false,
+    val sending: Boolean = false,
     val received: String? = null,
     val sendStatus: String? = null,
 )
@@ -41,6 +52,12 @@ internal class DirectBle(private val context: Context, private val scope: Corout
     val state = mutableState.asStateFlow()
     private var job: Job? = null
     private var link: GattTextLink? = null
+    private var session: SecureConnection? = null
+
+    private class SecureConnection(val link: GattTextLink, val encryption: DirectEncryption) {
+        var nextSent = 0L
+        var nextReceived = 0L
+    }
 
     fun host() = start("Starting BLE host…") { manager ->
         while (true) {
@@ -92,6 +109,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
     fun stop() {
         job?.cancel()
         link?.close()
+        mutableState.update { it.copy(received = null) }
     }
 
     fun endSession() {
@@ -100,7 +118,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         if (connected == null) {
             stop()
         } else if (mutableState.value.connected) {
-            mutableState.update { it.copy(status = "Ending BLE session…", connected = false) }
+            mutableState.update { it.copy(status = "Ending BLE session…", connected = false, verified = false) }
             scope.launch {
                 try {
                     connected.endSession()
@@ -111,16 +129,41 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         }
     }
 
+    fun confirmPeer() {
+        if (!state.value.confirmedHere) submit(byteArrayOf())
+    }
+
     fun send(text: String) {
+        if (!state.value.verified) return
         val bytes = text.encodeToByteArray()
-        val result = link?.send(bytes) ?: SendResult.CLOSED
-        mutableState.update { current ->
-            current.copy(sendStatus = when (result) {
-                SendResult.ACCEPTED -> "Queued for Bluetooth."
-                SendResult.INVALID_SIZE -> "Enter 1–$MAX_TEST_TEXT_BYTES UTF-8 bytes."
-                SendResult.QUEUE_FULL -> "Send queue is full."
-                SendResult.CLOSED -> "Bluetooth link is closed."
-            })
+        if (bytes.size in 1..MAX_TEXT_BYTES) submit(bytes)
+    }
+
+    private fun submit(bytes: ByteArray) {
+        val running = job ?: return
+        val current = session ?: return
+        if (!state.value.connected || state.value.sending) return
+        mutableState.update { it.copy(sending = true, sendStatus = null) }
+        scope.launch(running) {
+            try {
+                val sequence = current.nextSent
+                val encrypted = withContext(Dispatchers.Default) { current.encryption.seal(sequence, bytes) }
+                if (session !== current || !state.value.connected) return@launch
+                when (current.link.send(encrypted)) {
+                    SendResult.ACCEPTED -> {
+                        current.nextSent++
+                        if (sequence == 0L) publishVerification(current)
+                        else mutableState.update { it.copy(sendStatus = "Encrypted message queued for Bluetooth.") }
+                    }
+                    SendResult.QUEUE_FULL ->
+                        mutableState.update { it.copy(sendStatus = "Send queue is full. Try again shortly.") }
+                    else -> mutableState.update { it.copy(sendStatus = "Unable to queue encrypted data.") }
+                }
+            } catch (_: SecureProtocolException) {
+                mutableState.update { it.copy(sendStatus = "Unable to encrypt this message.") }
+            } finally {
+                if (session === current) mutableState.update { it.copy(sending = false) }
+            }
         }
     }
 
@@ -133,12 +176,14 @@ internal class DirectBle(private val context: Context, private val scope: Corout
                 run(manager ?: throw BleFailure("Bluetooth adapter is unavailable."))
             } catch (failure: BleFailure) {
                 finalStatus = failure.message ?: "Bluetooth session failed."
+            } catch (_: SecureProtocolException) {
+                finalStatus = "Encrypted session verification failed. Start a new connection."
             } catch (_: SecurityException) {
                 finalStatus = "Bluetooth permission is unavailable."
             } finally {
                 link = null
                 mutableState.update {
-                    it.copy(status = finalStatus, active = false, connected = false, sendStatus = null)
+                    DirectBleState(status = finalStatus)
                 }
                 job = null
             }
@@ -148,12 +193,55 @@ internal class DirectBle(private val context: Context, private val scope: Corout
 
     private suspend fun exchange(connected: GattTextLink) {
         link = connected
-        mutableState.update { it.copy(status = "Connected over BLE", connected = true, sendStatus = null) }
+        mutableState.update { it.copy(status = "Preparing encryption keys…", connected = true) }
         try {
-            connected.exchange { text -> mutableState.update { it.copy(received = text) } }
+            connected.exchange runSession@{
+                val keys = withContext(Dispatchers.Default) { DirectKeys.generate() }
+                if (connected.send(keys.offer()) != SendResult.ACCEPTED) return@runSession
+                val offer = withTimeoutOrNull(90_000) { connected.receive() ?: byteArrayOf() }
+                    ?: throw SecureProtocolException()
+                if (offer.isEmpty()) return@runSession
+                val encryption = withContext(Dispatchers.Default) { keys.pairWith(offer) }
+                val current = SecureConnection(connected, encryption)
+                session = current
+                mutableState.update { it.copy(status = "Verify this connection", fingerprint = encryption.fingerprint) }
+                val confirmation = withTimeoutOrNull(180_000) { connected.receive() ?: byteArrayOf() }
+                    ?: throw SecureProtocolException()
+                if (confirmation.isEmpty()) return@runSession
+                withContext(Dispatchers.Default) { encryption.open(confirmation, 0) }
+                current.nextReceived = 1
+                publishVerification(current)
+                while (true) {
+                    val frame = connected.receive() ?: break
+                    if (!state.value.verified) throw SecureProtocolException()
+                    val sequence = current.nextReceived
+                    val text = withContext(Dispatchers.Default) {
+                        encryption.open(frame, sequence).decodeToString()
+                    }
+                    current.nextReceived++
+                    mutableState.update { it.copy(received = text) }
+                }
+            }
         } finally {
+            session = null
             link = null
-            mutableState.update { it.copy(connected = false, sendStatus = null) }
+            mutableState.update { DirectBleState(status = it.status, active = it.active) }
+        }
+    }
+
+    private fun publishVerification(current: SecureConnection) {
+        val local = current.nextSent > 0
+        val verified = local && current.nextReceived > 0
+        mutableState.update {
+            it.copy(
+                confirmedHere = local,
+                verified = verified,
+                status = when {
+                    verified -> "Encrypted connection ready"
+                    local -> "Waiting for the other device to confirm…"
+                    else -> "Verify this connection"
+                },
+            )
         }
     }
 

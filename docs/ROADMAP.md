@@ -5,3 +5,5 @@
 3. Security: verified offline contacts, authenticated encryption and ACKs, protected keys, tamper/replay tests; enable private chat only after verification.
 4. UX and reliability: chat, nearby, diagnostics, user-started foreground service, permission failures, Bluetooth toggles, screen-off tests; optional signed public SOS only if core stable.
 5. Submission: measured benchmarks, reproducible offline demo, APK, README, architecture, short pitch and limitations. Verify actual hackathon rules and deadlines before submission. No fabricated results.
+
+Before Phase 2, the owner requested a home screen, a required and revocable mesh participation choice, and RSA-3072 protection for direct sessions. This checkpoint does not enable forwarding or close the Phase 3 security gate.
