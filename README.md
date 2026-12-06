@@ -1,5 +1,7 @@
 # OffGrid
 
+[Project website and Android APK download](https://soham1250.github.io/OffGrid/)
+
 OffGrid is an OpenAI × GeeksforGeeks hackathon project building **Relay**, an offline text messenger for Android 12 and later. It is designed for situations where nearby people can reach each other over Bluetooth but have no usable internet connection. Relay uses Bluetooth Low Energy (BLE) and requires no account, server, or Wi-Fi connection.
 
 The goal is to extend a direct Bluetooth link into a store-and-forward mesh. If A and C are out of Bluetooth range of each other, B can receive A's message and forward it when C comes within range. A can mark the message delivered only after receiving C's acknowledgement. The planned mesh will cap retries, expire old messages, and suppress duplicates so the same message does not circulate indefinitely.

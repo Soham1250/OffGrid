@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="OffGrid is building Relay, an Android messenger that sends encrypted text directly over Bluetooth. Download the Android preview.">
+  <meta name="theme-color" content="#101512">
+  <title>OffGrid — Offline messaging over Bluetooth</title>
+  <link rel="stylesheet" href="offgrid.css">
+</head>
+<body>
+  <header class="masthead wrap">
+    <a class="wordmark" href="#top"><span class="mark" aria-hidden="true"></span>OffGrid</a>
+    <nav aria-label="Main navigation">
+      <a href="#how">How it works</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="https://github.com/Soham1250/OffGrid">GitHub</a>
+    </nav>
+  </header>
+  <main id="top">
+    <section class="hero wrap" aria-labelledby="title">
+      <div>
+        <p class="eyebrow"><span class="dot"></span> Relay for Android</p>
+        <h1 id="title">Message nearby.<br><em>Stay offline.</em></h1>
+        <p class="lede">Relay sends encrypted text directly between nearby Android devices over Bluetooth. It works without mobile data, Wi-Fi, or an account.</p>
+        <a class="button" href="https://github.com/Soham1250/OffGrid/releases/download/v0.1.0-preview/relay-android.apk">Download Android APK</a>
+        <p class="meta">Android 12+ · v0.1.0 preview · 24.6 MB</p>
+      </div>
+      <figure class="signal" aria-label="Two Relay phones connected directly by Bluetooth Low Energy">
+        <div class="signal-head"><span>DIRECT SESSION</span><span><i class="dot"></i> BLE</span></div>
+        <div class="radar" aria-hidden="true">
+          <div class="ring ring-large"></div><div class="ring ring-medium"></div><div class="ring ring-small"></div>
+          <div class="beam"></div><div class="node left"><span></span></div><div class="node right"><span></span></div>
+        </div>
+        <figcaption><span>DEVICE A</span><span>DEVICE B</span></figcaption>
+        <div class="signal-foot">Illustration of a direct connection</div>
+      </figure>
+    </section>
+
+    <section class="section wrap" id="how">
+      <div class="section-heading">
+        <p class="eyebrow">Try a direct session</p>
+        <h2>Set up two phones.</h2>
+        <p>Install the same APK on both devices. The current preview is designed for testing with sample text.</p>
+      </div>
+      <ol class="steps">
+        <li><span class="step-no">01</span><div><h3>Install Relay</h3><p>Open the downloaded APK on both Android phones. If Android asks, allow app installs from the browser or file manager you used.</p></div></li>
+        <li><span class="step-no">02</span><div><h3>Connect over Bluetooth</h3><p>Turn on Bluetooth, grant Nearby devices access, and accept mesh participation for the preview. Tap <strong>Host connection</strong> on one phone and <strong>Find host</strong> on the other.</p></div></li>
+        <li><span class="step-no">03</span><div><h3>Compare and send</h3><p>Compare the entire fingerprint on both screens and confirm the match on each. Send a test message and look for it under <strong>Last received</strong> on the other phone.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="section roadmap wrap" id="roadmap">
+      <div class="section-heading">
+        <p class="eyebrow">Project roadmap</p>
+        <h2>From two phones<br>to a mesh.</h2>
+        <p>OffGrid is an OpenAI × GeeksforGeeks hackathon project. The next milestone is letting a device carry a message between two people who are out of direct Bluetooth range.</p>
+        <a class="text-link" href="https://github.com/Soham1250/OffGrid/blob/main/docs/ARCHITECTURE.md">Read the architecture</a>
+      </div>
+      <div>
+        <dl class="phases">
+          <div><dt>Android foundation</dt><dd>Implemented</dd></div>
+          <div><dt>Encrypted direct Bluetooth</dt><dd>Emulator tested</dd></div>
+          <div><dt>Store-and-forward mesh</dt><dd>Planned</dd></div>
+          <div><dt>Verified offline contacts and security review</dt><dd>Planned</dd></div>
+          <div><dt>Chat, diagnostics, and reliability</dt><dd>Planned</dd></div>
+          <div><dt>Offline demo and measured results</dt><dd>Planned</dd></div>
+        </dl>
+        <p class="note">Two Android 14 emulators passed encrypted transfer and reconnect verification. Physical-phone testing and a security review remain open. Mesh forwarding is planned.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="foot wrap">
+    <a class="wordmark" href="#top"><span class="mark" aria-hidden="true"></span>OffGrid</a>
+    <a href="https://github.com/Soham1250/OffGrid/releases/tag/v0.1.0-preview">Release and download details</a>
+  </footer>
+</body>
+</html>
