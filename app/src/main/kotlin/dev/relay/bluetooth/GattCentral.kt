@@ -15,7 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 
 // The activity checks Nearby devices permission before starting a session and on resume.
 @SuppressLint("MissingPermission")
-internal class GattCentral(private val context: Context) {
+internal class GattCentral(private val context: Context, private val serviceId: java.util.UUID) {
     private enum class Operation { DISCOVER, MTU, READ_HOST, SUBSCRIBE, WRITE }
 
     private val connection = CompletableDeferred<Unit>()
@@ -104,7 +104,7 @@ internal class GattCentral(private val context: Context) {
                 if (!gatt.discoverServices()) throw BleFailure("Service discovery could not start.")
             }, "Service discovery")
 
-            val service = gatt.getService(SERVICE_UUID) ?: throw BleFailure("Relay service is missing.")
+            val service = gatt.getService(serviceId) ?: throw BleFailure("Relay service is missing.")
             val host = service.getCharacteristic(HOST_TOKEN_UUID) ?: throw BleFailure("Relay host token is missing.")
             val tx = service.getCharacteristic(TX_UUID) ?: throw BleFailure("Relay TX is missing.")
             rx = service.getCharacteristic(RX_UUID) ?: throw BleFailure("Relay RX is missing.")

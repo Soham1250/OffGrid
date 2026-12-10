@@ -13,6 +13,10 @@ import dev.relay.crypto.DirectEncryption
 import dev.relay.crypto.DirectKeys
 import dev.relay.crypto.MAX_TEXT_BYTES
 import dev.relay.crypto.SecureProtocolException
+import dev.relay.database.MeshRepository
+import dev.relay.mesh.MeshProtocolException
+import dev.relay.mesh.MeshSync
+import dev.relay.mesh.nodeLabel
 import dev.relay.transport.Transport.SendResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -59,15 +63,15 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         var nextReceived = 0L
     }
 
-    fun host() = start("Starting BLE host…") { manager ->
+    fun host(mesh: Boolean) = start("Starting BLE host…") { manager ->
         while (true) {
             var wasConnected = false
             try {
-                GattPeripheral(context, manager, hostToken).run(
-                    onAdvertising = { status("Advertising Relay over BLE…") },
+                GattPeripheral(context, manager, hostToken, if (mesh) MESH_SERVICE_UUID else SERVICE_UUID).run(
+                    onAdvertising = { status(if (mesh) "Advertising mesh test over BLE…" else "Advertising Relay over BLE…") },
                     exchange = {
                         wasConnected = true
-                        exchange(it)
+                        if (mesh) meshExchange(it, false) else exchange(it)
                     },
                 )
             } catch (failure: BleFailure) {
@@ -78,20 +82,21 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         }
     }
 
-    fun find() = start("Scanning for a Relay host…") { manager ->
+    fun find(mesh: Boolean) = start("Scanning for a Relay host…") { manager ->
+        val serviceId = if (mesh) MESH_SERVICE_UUID else SERVICE_UUID
         var expectedHost: ByteArray? = null
         val rejectedHosts = mutableSetOf<BluetoothDevice>()
         var failures = 0
         while (true) {
             try {
-                val device = scan(manager, rejectedHosts)
+                val device = scan(manager, rejectedHosts, serviceId)
                 status("Connecting to Relay host…")
                 try {
-                    GattCentral(context).run(device, expectedHost) { connected, token ->
+                    GattCentral(context, serviceId).run(device, expectedHost) { connected, token ->
                         expectedHost = token
                         rejectedHosts.clear()
                         failures = 0
-                        exchange(connected)
+                        if (mesh) meshExchange(connected, true) else exchange(connected)
                     }
                 } catch (_: UnexpectedBleHost) {
                     rejectedHosts.add(device)
@@ -180,6 +185,8 @@ internal class DirectBle(private val context: Context, private val scope: Corout
                 finalStatus = "Encrypted session verification failed. Start a new connection."
             } catch (_: SecurityException) {
                 finalStatus = "Bluetooth permission is unavailable."
+            } catch (_: android.database.sqlite.SQLiteException) {
+                finalStatus = "Mesh storage unavailable. Session stopped."
             } finally {
                 link = null
                 mutableState.update {
@@ -189,6 +196,29 @@ internal class DirectBle(private val context: Context, private val scope: Corout
             }
         }
         job?.start()
+    }
+
+    private suspend fun meshExchange(connected: GattTextLink, initiator: Boolean) {
+        link = connected
+        mutableState.update { it.copy(status = "Synchronizing test inventory…", connected = true) }
+        try {
+            val node = withContext(Dispatchers.IO) { MeshRepository.node(context) }
+            val sync = MeshSync(node, connected)
+            connected.exchange {
+                var previous: Long? = null
+                while (true) {
+                    val peer = sync.round(initiator, previous)
+                    previous = peer
+                    status("Mesh inventory synchronized with " + nodeLabel(peer))
+                    delay(4_000)
+                }
+            }
+        } catch (_: MeshProtocolException) {
+            throw BleFailure("Mesh exchange ended or the peer sent invalid test data.")
+        } finally {
+            link = null
+            mutableState.update { it.copy(connected = false) }
+        }
     }
 
     private suspend fun exchange(connected: GattTextLink) {
@@ -249,7 +279,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         mutableState.update { it.copy(status = text) }
     }
 
-    private suspend fun scan(manager: BluetoothManager, rejectedHosts: Set<BluetoothDevice>): BluetoothDevice {
+    private suspend fun scan(manager: BluetoothManager, rejectedHosts: Set<BluetoothDevice>, serviceId: UUID): BluetoothDevice {
         val scanner = manager.adapter?.bluetoothLeScanner ?: throw BleFailure("BLE scanning is unavailable.")
         val found = CompletableDeferred<BluetoothDevice>()
         val callback = object : ScanCallback() {
@@ -263,7 +293,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
                 found.completeExceptionally(BleFailure("BLE scan failed ($errorCode)."))
             }
         }
-        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE_UUID)).build()
+        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(serviceId)).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         scanner.startScan(listOf(filter), settings, callback)
         try {

@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Relay"
-include(":app", ":core:transport", ":core:crypto")
+include(":app", ":core:transport", ":core:crypto", ":core:mesh")

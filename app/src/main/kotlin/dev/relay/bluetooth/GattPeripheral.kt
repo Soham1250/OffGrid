@@ -30,6 +30,7 @@ internal class GattPeripheral(
     private val context: Context,
     private val manager: BluetoothManager,
     private val hostToken: ByteArray,
+    private val serviceId: java.util.UUID,
 ) {
     private val events = Channel<() -> Unit>(64)
     private val registered = CompletableDeferred<Int>()
@@ -42,7 +43,7 @@ internal class GattPeripheral(
     private lateinit var server: BluetoothGattServer
 
     private val tx = BluetoothGattCharacteristic(TX_UUID, BluetoothGattCharacteristic.PROPERTY_NOTIFY, 0)
-    private val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+    private val service = BluetoothGattService(serviceId, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
         tx.addDescriptor(BluetoothGattDescriptor(CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE))
         addCharacteristic(tx)
         addCharacteristic(BluetoothGattCharacteristic(
@@ -69,7 +70,7 @@ internal class GattPeripheral(
         val dispatcher = launch { for (event in events) event() }
         val callback = object : BluetoothGattServerCallback() {
             override fun onServiceAdded(status: Int, service: BluetoothGattService) {
-                if (service.uuid == SERVICE_UUID) registered.complete(status)
+                if (service.uuid == serviceId) registered.complete(status)
             }
 
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = post {
@@ -152,7 +153,7 @@ internal class GattPeripheral(
             advertiser.startAdvertising(
                 AdvertiseSettings.Builder().setConnectable(true)
                     .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
-                AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE_UUID)).build(),
+                AdvertiseData.Builder().addServiceUuid(ParcelUuid(serviceId)).build(),
                 advertiseCallback,
             )
             advertised.awaitBle("Advertising")

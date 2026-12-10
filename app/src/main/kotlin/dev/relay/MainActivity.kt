@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        meshAccepted = preferences.getBoolean("accept_mesh_preview_v1", false)
+        meshAccepted = preferences.getBoolean("accept_mesh_forwarding_v2", false)
         setContent {
             MaterialTheme(
                 colorScheme = if (isSystemInDarkTheme()) {
@@ -88,9 +89,9 @@ class MainActivity : ComponentActivity() {
                     meshAccepted = meshAccepted,
                     acceptMesh = { setMeshParticipation(true) },
                     declineMesh = { setMeshParticipation(false) },
-                    host = { if (meshAccepted && readiness == BluetoothReadiness.READY) directBle.host() },
-                    find = {
-                        if (meshAccepted && readiness.canConnect()) directBle.find()
+                    host = { mesh -> if (meshAccepted && readiness == BluetoothReadiness.READY) directBle.host(mesh) },
+                    find = { mesh ->
+                        if (meshAccepted && readiness.canConnect()) directBle.find(mesh)
                     },
                     stop = directBle::endSession,
                     send = directBle::send,
@@ -143,7 +144,7 @@ class MainActivity : ComponentActivity() {
     private fun setMeshParticipation(accepted: Boolean) {
         if (accepted && !readiness.canConnect()) return
         meshAccepted = accepted
-        preferences.edit().putBoolean("accept_mesh_preview_v1", accepted).apply()
+        preferences.edit().putBoolean("accept_mesh_forwarding_v2", accepted).apply()
         if (!accepted) directBle.stop()
     }
 
@@ -183,8 +184,8 @@ private fun HomeScreen(
     meshAccepted: Boolean,
     acceptMesh: () -> Unit,
     declineMesh: () -> Unit,
-    host: () -> Unit,
-    find: () -> Unit,
+    host: (Boolean) -> Unit,
+    find: (Boolean) -> Unit,
     stop: () -> Unit,
     send: (String) -> Unit,
     confirmPeer: () -> Unit,
@@ -192,6 +193,7 @@ private fun HomeScreen(
     openAppSettings: () -> Unit,
     enableBluetooth: () -> Unit,
 ) {
+    var meshMode by rememberSaveable { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -227,17 +229,22 @@ private fun HomeScreen(
                     if (!meshAccepted) {
                         MeshConsent(acceptMesh, declineMesh)
                     } else {
-                        Text("Direct connection", style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = { meshMode = !meshMode }, enabled = !ble.active) {
+                            Text(if (meshMode) "Switch to direct connection" else "Open mesh test")
+                        }
+                        Text(if (meshMode) "Mesh test" else "Direct connection", style = MaterialTheme.typography.titleMedium)
                         Text(ble.status)
                         if (ble.active) {
                             TextButton(onClick = stop) { Text("Stop session") }
                         } else {
                             if (readiness == BluetoothReadiness.READY) {
-                                Button(onClick = host) { Text("Host connection") }
+                                Button(onClick = { host(meshMode) }) { Text(if (meshMode) "Host mesh link" else "Host connection") }
                             }
-                            Button(onClick = find) { Text("Find host") }
+                            Button(onClick = { find(meshMode) }) { Text(if (meshMode) "Find mesh host" else "Find host") }
                         }
-                        if (ble.verified) {
+                        if (meshMode) {
+                            MeshLab()
+                        } else if (ble.verified) {
                             TestMessageInput(ble.sendStatus, ble.sending, send)
                             ble.received?.let {
                                 Text("Last received", style = MaterialTheme.typography.titleMedium)
@@ -272,8 +279,8 @@ private fun MeshConsent(accept: () -> Unit, decline: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Participate in the mesh", style = MaterialTheme.typography.titleMedium)
-            Text("When mesh forwarding is available, your phone can pass encrypted messages between nearby devices.")
-            Text("This preview supports direct connections. To continue, agree to participate in the mesh when it is available.")
+            Text("In mesh test mode your phone stores generated probes and receipts and forwards them over Bluetooth while a link is open. Test routing IDs and receipts are public and unverified.")
+            Text("Accept to use Relay. Withdrawing stops connections and forwarding. Test records expire after 24 hours.")
             Button(onClick = accept) { Text("Accept and continue") }
             TextButton(onClick = { decline(); declined = true }) { Text("Not now") }
             if (declined) Text("Accept mesh participation to use Relay.")

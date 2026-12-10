@@ -7,6 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 internal val SERVICE_UUID: UUID = UUID.fromString("76ab4e92-6de7-4a28-9a65-70172ed85277")
+internal val MESH_SERVICE_UUID: UUID = UUID.fromString("76ab4e92-6de7-4a28-9a65-70172ed8527b")
 internal val RX_UUID: UUID = UUID.fromString("76ab4e92-6de7-4a28-9a65-70172ed85278")
 internal val TX_UUID: UUID = UUID.fromString("76ab4e92-6de7-4a28-9a65-70172ed85279")
 internal val HOST_TOKEN_UUID: UUID = UUID.fromString("76ab4e92-6de7-4a28-9a65-70172ed8527a")
