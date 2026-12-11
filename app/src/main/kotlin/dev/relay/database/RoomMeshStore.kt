@@ -16,14 +16,15 @@ import java.util.concurrent.Callable
 internal class RoomMeshStore(private val db: MeshDatabase) : MeshStore, MeshRows {
     private val dao = db.rows()
     fun node(context: Context? = null): MeshNode {
-        val address = db.runInTransaction(Callable {
-            dao.address() ?: MeshDatabase.Address().also { row ->
-                val random = SecureRandom()
-                do { row.address = random.nextInt().toLong() and 0xffff_ffffL } while (row.address == 0L)
+        return db.runInTransaction(Callable {
+            val existing = dao.address()
+            val identity = context?.let { MeshIdentity(it, existing?.address) }
+            val address = existing ?: MeshDatabase.Address().also { row ->
+                row.address = identity?.address ?: SecureRandom().nextLong().and(Long.MAX_VALUE).coerceAtLeast(1L)
                 dao.insert(row)
             }
+            MeshNode(address.address, this, identity)
         })
-        return MeshNode(address.address, this, context?.let { MeshIdentity(it, address.address) })
     }
 
     override fun <T> transaction(block: MeshRows.() -> T): T = db.runInTransaction(Callable { block() })
@@ -38,16 +39,22 @@ internal class RoomMeshStore(private val db: MeshDatabase) : MeshStore, MeshRows
             expires = entry.packet.expires
             envelope = entry.packet.encode()
             receipt = entry.receipt
-            val buffer = ByteBuffer.allocate(entry.peers.size * 5)
-            entry.peers.forEach { (peer, attempts) -> buffer.putInt(peer.toInt()).put(attempts.toByte()) }
-            forwarding = buffer.array()
+            // A legacy record ends in an attempt count (1..4), or is empty.
+            val buffer = ByteBuffer.allocate(entry.peers.size * 9 + 1)
+            entry.peers.forEach { (peer, attempts) -> buffer.putLong(peer).put(attempts.toByte()) }
+            forwarding = buffer.put((-1).toByte()).array()
         })
     }
 
     private fun MeshDatabase.StoredPacket.toEntry(): Entry {
         val buffer = ByteBuffer.wrap(forwarding)
         val peers = buildMap {
-            while (buffer.hasRemaining()) put(buffer.int.toLong() and 0xffff_ffffL, buffer.get().toInt())
+            if (forwarding.lastOrNull() != (-1).toByte()) {
+                while (buffer.hasRemaining()) put(buffer.int.toLong() and 0xffff_ffffL, buffer.get().toInt())
+            } else {
+                require(forwarding.size % 9 == 1 && forwarding.size <= 145)
+                repeat(forwarding.size / 9) { put(buffer.long, buffer.get().toInt()) }
+            }
         }
         return Entry(decodePacket(envelope), peers, receipt)
     }

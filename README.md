@@ -4,13 +4,28 @@
 
 OffGrid is an OpenAI × GeeksforGeeks hackathon project building **OffGrid**, an offline text messenger for Android 12 and later. It is designed for situations where nearby people can reach each other over Bluetooth but have no usable internet connection. OffGrid uses Bluetooth Low Energy (BLE) and requires no account, server, or Wi-Fi connection.
 
-The goal is private store-and-forward messaging. If A and C are out of Bluetooth range of each other, B can carry a packet until C comes within range. The mesh prototype caps retries, expires old packets and suppresses duplicates. Marking a private message delivered will require an authenticated acknowledgement from C.
+The goal is private store-and-forward messaging. If A and C are out of Bluetooth range of each other, B can carry a packet until C comes within range. The mesh prototype caps retries, expires old packets and suppresses duplicates. Marking a private message delivered requires an authenticated acknowledgement from C.
+
+## Three-phone field test
+
+1. Install [OffGrid.apk 0.4.0](https://soham1250.github.io/OffGrid/OffGrid.apk) on three Android 12+ phones. Check that their clocks agree to within five seconds. Enable airplane mode, keep Wi-Fi off and switch Bluetooth on. Open OffGrid, grant Nearby devices access, accept mesh participation and tap **Open mesh test**. Keep the app visible.
+2. Select **Sender** on A, **Relay** on B and **Recipient** on C for on-screen instructions. Note the three routing IDs. In **Contacts**, use **Copy public contact card** on A and C and transfer each card to the other phone (for example via a text file and USB). Compare each full fingerprint with the original phone and verify on both ends. On A, **Test** should now show C’s ID as the destination.
+3. For a distance measurement, first host on C with B absent. Check that A cannot discover C at your chosen placement. Stop A’s scan. Then use **Find mesh host** on B to connect to C. Once B’s outgoing link shows synchronization with C, tap **Host mesh link** on B and **Find mesh host** on A. Leave both links running on B.
+4. On A, look for **Reported route: 2 hops via** B’s ID. Tap **Check reachability**, wait for **Recipient replied to the recent check**, then enter and send a test phrase. A signed reply enables sending until five minutes after the check started.
+5. Open **Activity** on each phone. Match the short packet ID, confirm B stored the encrypted packet, read the exact phrase on C, and look for **Delivered · verified recipient signature** on A. Record the phone models, Android versions, placement, hop counts and time to receipt.
+6. Stop C’s incoming link while A remains connected to B. On A, return to **Test** and look for **No current route report** after withdrawal propagates. A previously verified check can remain valid until its displayed expiry. Each new message still needs its own receipt.
+
+If A shows one hop, it found C directly. Stop A’s outgoing link, move A out of C’s range and reconnect A to B. If no route appears, check that B shows synchronization with C on its outgoing link and A on its incoming link, and confirm C’s ID on A. If the signed check expires, re-establish both links and tap **Check reachability** again.
+
+Each phone maintains a bounded graph of reported BLE links. On a change or expiry, the next route lookup recomputes the shortest-hop matrix using breadth-first search from each known node. Routes guide forwarding when available. A signed reachability reply proves a recent round trip to the verified contact.
+
+In the December 11 test of the 0.4.0 field UI, three Android 14 emulators used a shared virtual radio with Wi-Fi off. B maintained a connection to C while hosting A. A showed a two-hop route via B, received C’s signed preflight reply and unlocked private sending. C opened packet `b4f0a6a3-9bfa-4c15-aa87-fcab9a81e5ea`. A verified its signed delivery receipt. After C disconnected, A showed **No current route report**. All 26 JVM tests and three Android Room tests passed, including the legacy forwarding-history upgrade test. Lint reported zero errors and eight warnings. Physical range and handset support for concurrent BLE roles still need field testing.
+
+New installations show a 16-digit hexadecimal routing alias derived from their public keys. Upgraded installations retain their original eight-digit alias. The full contact fingerprint remains the value to compare. BLE addresses are unsuitable for this purpose because they can rotate.
 
 ## Current status
 
-The Phase 3 preview adds encrypted, signed private messages and recipient-signed receipts to the foreground Bluetooth mesh. On A and C, open **Mesh test**, copy each public contact card and transfer it offline (for example as a local file). Paste the peer’s card and compare the displayed fingerprint with the peer’s own fingerprint over an independent trusted channel. Confirm on both phones. B needs only mesh participation. Select the verified destination by its routing ID, enter up to 1,024 UTF-8 bytes and tap **Send encrypted mesh message**. Use the successive A–B, B–C, B–A encounters described below. C displays the opened message. A shows **Delivered** only after validating C’s receipt. The public probe test remains available.
-
-The public probe mode also supports the Phase 2 relay demonstration. In mesh test mode, A can queue a generated probe for C, B can store it across an app restart and carry it to C, and the receipt can travel back through B. Both screens require consent to forwarding, including on upgrade from the direct-only preview. Download the Phase 3 debug APK from the project website for the three-phone test.
+Private mesh messages carry up to 1,024 UTF-8 bytes. The public probe test also supports the Phase 2 relay demonstration using disconnected encounters. Both modes require consent to forwarding.
 
 Direct sessions exchange fresh RSA-3072 public keys. Compare the entire session fingerprint on both devices and confirm it on each before sending. OffGrid then uses RSA-OAEP-256 to wrap an AES-256-GCM content key and signs each packet with a separate RSA-3072 key. Session keys stay in memory, and a reconnect requires a fresh fingerprint check. Use test data for this prototype. The two-phone hardware check and Phase 3 security review remain open.
 
@@ -132,14 +147,14 @@ Netsim emulates the radio and OffGrid uses the same Android BLE code on both dev
 
 Use the same locally built APK on three Android 12+ phones. The two-emulator launcher still runs the direct-link demo. For a virtual mesh demo, start a third distinct AVD on the same Netsim endpoint and record the result as emulated Bluetooth.
 
-1. Enable airplane mode, leave Wi-Fi off, enable Bluetooth, grant Nearby devices access and accept the forwarding prompt on each phone. Tap **Open mesh test** and keep OffGrid visible during each encounter. Read C's eight-digit hexadecimal **My routing ID**. Check that the three routing IDs differ.
+1. Enable airplane mode, leave Wi-Fi off, enable Bluetooth, grant Nearby devices access and accept the forwarding prompt on each phone. Tap **Open mesh test** and keep OffGrid visible during each encounter. Read C's hexadecimal routing ID. Check that the three routing IDs differ.
 2. Put A and C outside each other's BLE range for a physical test. With B absent, host on C and scan from A to check that discovery times out. Record that check and the placement. For a controlled demonstration in the same room or on Netsim, enable only the link named in each step and label the topology as controlled.
-3. On A, enter C's routing ID, tap **Queue test probe** and note the displayed probe ID. Start **Host mesh link** on A, then **Find mesh host** on B. Look for that ID with **Stored for relay** and one hop on B. A should still show **Awaiting test receipt**.
+3. On A, enter C's routing ID, expand **Public probe test**, tap **Queue test probe** and note the displayed probe ID. Start **Host mesh link** on A, then **Find mesh host** on B. Open **Activity** and look for that ID with **Stored for relay** and one hop on B. A should still show **Awaiting test receipt**.
 4. Stop sessions on both devices. Force-stop OffGrid on B in Android settings and reopen it. Return to **Open mesh test** and verify that B still has the same routing ID and probe. Leave A disconnected.
 5. Host on C and find it from B. Check **Received test probe** with the same ID and two hops on C. Wait for the receipt count on B to increase. Stop both sessions.
 6. Host on A and find it from B. A should show **Test receipt returned (unverified)** for that probe. Repeat the encounters and check that C still lists one copy. Record the probe ID, hop counts, phone models, Android versions and any failures.
 
-The mesh accepts generated test tokens only. A routing ID identifies an installation for this demo. Anyone with a compatible implementation can claim an ID or forge a receipt. Private mesh text and authenticated delivery belong to Phase 3. Withdrawing consent immediately stops forwarding. Unexpired records can be used again after consent is granted. Expired records are discarded on the next mesh storage access.
+The public probe mode accepts generated test tokens only. A routing ID identifies an installation for this demo. Anyone with a compatible implementation can claim an ID or forge a receipt. Private mesh text and authenticated delivery belong to Phase 3. Withdrawing consent immediately stops forwarding. Unexpired records can be used again after consent is granted. Expired records are discarded on the next mesh storage access.
 
 Run the Room restart and rollback tests with a connected emulator or test phone.
 
@@ -147,6 +162,6 @@ Run the Room restart and rollback tests with a connected emulator or test phone.
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-For this build, 23 JVM tests passed (11 mesh, 9 transport, 3 crypto), and both Android instrumentation tests passed. The latter reopened a file-backed Room database and injected an ACK-write failure to check transactional rollback. The app module's local JVM task reported `NO-SOURCE`. Android lint reported zero errors and eight warnings covering the target SDK, dependency versions and application icon. The merged debug manifest contained no internet permission.
+For the earlier 0.3.0 preview, 23 JVM tests passed (11 mesh, 9 transport, 3 crypto), and both Android instrumentation tests passed. The latter reopened a file-backed Room database and injected an ACK-write failure to check transactional rollback. The app module's local JVM task reported `NO-SOURCE`. Android lint reported zero errors and eight warnings covering the target SDK, dependency versions and application icon. The merged debug manifest contained no internet permission.
 
 See [architecture](docs/ARCHITECTURE.md) and [development gates](docs/ROADMAP.md).

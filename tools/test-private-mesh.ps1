@@ -22,6 +22,7 @@ function Read-Screen($peer) {
 }
 function Wait-Node($peer, [scriptblock]$match, $label, [int]$seconds = 45) {
     $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    $attempt = 0
     do {
         $seen = @(Read-Screen $peer)
         if ($seen | Where-Object { $_.text -like '*responding*' }) {
@@ -30,6 +31,12 @@ function Wait-Node($peer, [scriptblock]$match, $label, [int]$seconds = 45) {
         }
         $found = $seen | Where-Object $match | Select-Object -First 1
         if ($found) { return $found }
+        # The field UI scrolls on compact displays. Search both ends of the screen.
+        $attempt++
+        if ($attempt % 3 -eq 0) {
+            $points = if ($attempt % 6 -eq 0) { '400','400','400','1300' } else { '400','1300','400','400' }
+            Invoke-Adb $peer (@('shell','input','swipe') + $points + @('400')) | Out-Null
+        }
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     $states = $seen | Where-Object { $_.text -and $_.text.Length -lt 100 } | ForEach-Object text
@@ -51,6 +58,12 @@ $screen=Seen $peer '^(Accept and continue|Open mesh test)$'
 if($screen -eq 'Accept and continue'){Tap-Text $peer $screen}
 Tap-Text $peer 'Open mesh test'
 }
+function Select-Destination($serial,$id) {
+    $field = Wait-Node $serial { $_.class -eq 'android.widget.EditText' } 'destination input'
+    Tap-Node $serial $field
+    Invoke-Adb $serial @('shell','input','text',$id) | Out-Null
+    Invoke-Adb $serial @('shell','input','keyevent','4') | Out-Null
+}
 function Edge($hostPhone,$client){
 Tap-Text $hostPhone 'Host mesh link'
 Seen $hostPhone '^Advertising mesh'
@@ -63,7 +76,7 @@ while((& $adb -s $peer shell getprop sys.boot_completed 2>$null) -ne '1'){if([da
 Invoke-Adb $peer @('install','-r','-g','app/build/outputs/apk/debug/app-debug.apk')
 Invoke-Adb $peer @('shell','cmd','connectivity','airplane-mode','enable') | Out-Null
 Start-Sleep -Seconds 4
-foreach($cmd in 'svc wifi disable','cmd bluetooth_manager enable','wm size 720x1280','wm density 150','svc power stayon true','input keyevent KEYCODE_WAKEUP','wm dismiss-keyguard'){ Invoke-Adb $peer (@('shell')+$cmd.Split(' ')) | Out-Null }
+foreach($cmd in 'svc wifi disable','cmd bluetooth_manager enable','wm size 800x1600','wm density 130','svc power stayon true','input keyevent KEYCODE_WAKEUP','wm dismiss-keyguard'){ Invoke-Adb $peer (@('shell')+$cmd.Split(' ')) | Out-Null }
 Invoke-Adb $peer @('install','-r','app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk')
 }
 
@@ -75,21 +88,40 @@ function Checkpoint($serial,$step,$extra=@()){
 }
 $ac=Checkpoint $a card
 $cc=Checkpoint $c card
+$relayId=(Checkpoint $b card).Split(':')[0]
 Checkpoint $a trust @('-e','card',$cc)
 Checkpoint $c trust @('-e','card',$ac)
-$probe=Checkpoint $a send @('-e','peer',$cc.Split(':')[0])
-"Queued $probe"
-foreach($peer in $a,$b){OpenMesh $peer}
-Edge $a $b
-Invoke-Adb $a @('shell','am','force-stop','dev.relay')
-Checkpoint $b relay @('-e','probe',$probe)
-OpenMesh $b
-OpenMesh $c
+$destination=$cc.Split(':')[0]
+$syn=Checkpoint $a syn @('-e','peer',$destination)
+"Queued SYN $syn"
+foreach($peer in $a,$b,$c){OpenMesh $peer}
+# B keeps its outgoing connection to C while accepting A on its peripheral role.
+Tap-Text $b 'Relay'
+Tap-Text $c 'Recipient'
+Select-Destination $a $destination
 Edge $c $b
-Checkpoint $c receive @('-e','probe',$probe)
-Invoke-Adb $b @('shell','am','force-stop','dev.relay')
-OpenMesh $b
+Edge $b $a
+Seen $a "^Reported route: 2 hops via $relayId"
+Seen $a '^Recipient replied to the recent check'
+$probe=Checkpoint $a send @('-e','peer',$destination)
+"Signed reply unlocked private packet $probe"
+# Instrumentation restarts A. B retains its C connection and advertises for A again.
 OpenMesh $a
-Edge $a $b
-Checkpoint $a receipt @('-e','probe',$probe,'-e','peer',$cc.Split(':')[0])
+Select-Destination $a $destination
+Seen $b '^Advertising mesh'
+Tap-Text $a 'Find mesh host'
+Seen $a '^Mesh inventory synchronized'
+Seen $a "^Reported route: 2 hops via $relayId"
+Tap-Text $c 'Activity'
+Seen $c '^Received: Offline across two hops$' | Out-Null
+Tap-Text $b 'Activity'
+Seen $b '^Encrypted packet stored for relay$'
+Tap-Text $a 'Activity'
+Seen $a '^Delivered .*verified recipient signature$'
+Tap-Text $a 'Test'
+# Reading C with instrumentation stops its BLE session. A must withdraw the route via B.
+Checkpoint $c receive @('-e','probe',$probe)
+Seen $a '^No current route report'
+Checkpoint $a receipt @('-e','probe',$probe,'-e','peer',$destination)
+Checkpoint $b relay @('-e','probe',$probe)
 "PASS $probe"

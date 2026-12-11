@@ -12,12 +12,29 @@ class MeshSync(
     private val node: MeshNode,
     private val link: Transport,
     private val storage: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : AutoCloseable {
+    private var neighbor: Long? = null
+
+    override fun close() {
+        neighbor?.let(node.routes::disconnected)
+        neighbor = null
+    }
+
     suspend fun round(initiator: Boolean, previousPeer: Long? = null): Long {
         if (initiator) send(Frame.Hello(node.id))
         val peer = expect<Frame.Hello>().node
         if (peer == node.id || (previousPeer != null && previousPeer != peer)) throw MeshProtocolException()
+        if (neighbor == null) {
+            node.routes.connected(peer)
+            neighbor = peer
+        } else {
+            if (neighbor != peer) throw MeshProtocolException()
+            node.routes.observe(peer, true)
+        }
         if (!initiator) send(Frame.Hello(node.id))
+        if (initiator) send(Frame.Topology(node.routes.snapshot()))
+        node.routes.merge(expect<Frame.Topology>().links)
+        if (!initiator) send(Frame.Topology(node.routes.snapshot()))
         if (initiator) {
             offer(peer)
             receiveOffers(peer)

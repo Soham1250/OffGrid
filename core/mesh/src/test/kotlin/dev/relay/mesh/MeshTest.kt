@@ -48,11 +48,87 @@ class MeshTest {
         }
         try {
             withTimeout(3_000) {
-                launch { MeshSync(right, rightLink, Dispatchers.Unconfined).round(false) }
-                MeshSync(left, tx, Dispatchers.Unconfined).round(true)
+                launch { MeshSync(right, rightLink, Dispatchers.Unconfined).use { it.round(false) } }
+                MeshSync(left, tx, Dispatchers.Unconfined).use { it.round(true) }
             }
         } finally { tx.close() }
         Unit
+    }
+
+    @Test fun membershipUpdatesAllPairsAndWithdrawalsBeatStaleGossip() {
+        val graph = a.routes
+        graph.connected(2)
+        graph.connected(4)
+        graph.merge(listOf(LinkReport(2, 3, now, true), LinkReport(3, 4, now, true)))
+        assertEquals(Route(2, 2), graph.route(1, 3))
+        assertEquals(Route(2, 1), graph.route(4, 2))
+        graph.disconnected(2)
+        assertEquals(Route(2, 4), graph.route(1, 3))
+        assertEquals(Route(3, 3), graph.route(2, 1))
+        now++
+        graph.merge(listOf(LinkReport(3, 4, now, false), LinkReport(1, 2, now, true)))
+        graph.merge(listOf(LinkReport(3, 4, now - 1, true)))
+        assertNull(graph.route(1, 3))
+        graph.disconnected(4)
+        now += LINK_LEASE_MS + 10
+        assertTrue(graph.snapshot().isEmpty())
+        assertNull(graph.route(2, 3))
+    }
+
+    @Test fun onlyBoundSignedReplyUnlocksPrivateSendUntilExpiry() = runBlocking {
+        // The fake models authenticated openings by matching the immutable fields and opaque token.
+        val sealed = mutableMapOf<String, Pair<Packet, String>>()
+        fun secureNode(id: Long): MeshNode {
+            val security = object : MeshSecurity {
+                override fun seal(packet: Packet, text: String): String {
+                    require(packet.source == id)
+                    val token = UUID.randomUUID().toString()
+                    sealed[token] = packet to text
+                    return token
+                }
+
+                override fun open(packet: Packet): String? = sealed[packet.sealed]?.takeIf {
+                    packet.destination == id && it.first == packet.copy(hops = 0, sealed = "")
+                }?.second
+            }
+            return MeshNode(id, MemoryStore(), security) { now }
+        }
+        val sender = secureNode(1)
+        val recipient = secureNode(3)
+        val other = secureNode(4)
+        val nonce = sender.checkReachability(3)!!
+        assertEquals(nonce, sender.checkReachability(3))
+        assertThrows(IllegalStateException::class.java) { sender.enqueue(3, "too early") }
+        encounter(sender, b)
+        encounter(b, recipient)
+        val reply = recipient.entries().single { it.packet.kind == Kind.SYN_ACK }.packet
+        assertFalse(sender.accept(3, reply.copy(kind = Kind.ACK, hops = 1)))
+        assertFalse(sender.accept(3, reply.copy(body = UUID.randomUUID(), hops = 1)))
+        assertFalse(sender.accept(3, reply.copy(hops = 1, sealed = "forged")))
+        assertThrows(IllegalStateException::class.java) { sender.enqueue(3, "still waiting") }
+        encounter(b, sender)
+        assertNotNull(sender.enqueue(3, "ready"))
+        assertThrows(IllegalStateException::class.java) { sender.enqueue(other.id, "wrong peer") }
+
+        now += 1_000 // A new link observation must postdate the previous withdrawal.
+        sender.routes.connected(2)
+        sender.routes.connected(4)
+        sender.routes.merge(listOf(LinkReport(2,3,now,true)))
+        assertTrue(sender.inventory(4).isEmpty())
+        assertEquals(1, sender.inventory(2).size)
+        now += PRESENCE_MS
+        assertFalse(sender.accept(3, reply.copy(hops = 1)))
+        assertThrows(IllegalStateException::class.java) { sender.enqueue(3, "stale") }
+        assertNotEquals(nonce, sender.checkReachability(3))
+    }
+
+    @Test fun topologyWireBoundsAreCheckedBeforeAllocation() {
+        val report = LinkReport(2, 3, now, true)
+        val encoded = MeshWire.encode(Frame.Topology(listOf(report)))
+        assertEquals(Frame.Topology(listOf(report)), MeshWire.decode(encoded))
+        assertThrows(MeshProtocolException::class.java) { MeshWire.decode(encoded.copyOf(encoded.size - 1)) }
+        assertThrows(MeshProtocolException::class.java) { MeshWire.decode(encoded.apply { this[lastIndex] = 2 }) }
+        assertThrows(IllegalArgumentException::class.java) { MeshWire.encode(Frame.Topology(List(MAX_LINKS + 1) { report })) }
     }
 
     @Test fun partitionRestartLostAckAndReversePath() = runBlocking {
@@ -202,6 +278,7 @@ class MeshTest {
         val (link, fake) = FakeTransport.pair()
         val sync = MeshSync(a, link, Dispatchers.Unconfined)
         fake.send(MeshWire.encode(Frame.Hello(b.id)))
+        fake.send(MeshWire.encode(Frame.Topology(emptyList())))
         fake.send(MeshWire.encode(Frame.Want(listOf(UUID.randomUUID()))))
         try { sync.round(true); fail("expected rejection") } catch (_: MeshProtocolException) { }
         assertTrue(a.entries().single().peers.isEmpty())

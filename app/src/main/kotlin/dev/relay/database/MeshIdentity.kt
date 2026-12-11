@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 private fun bytes64(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
 private fun decode64(value: String) = Base64.getDecoder().decode(value)
 
-internal class MeshIdentity(context: Context, private val address: Long) : MeshSecurity {
+internal class MeshIdentity(context: Context, existingAddress: Long?) : MeshSecurity {
     private val prefs = context.getSharedPreferences("mesh_identity", Context.MODE_PRIVATE)
     private val keys: DirectKeys
     init {
@@ -40,13 +40,21 @@ internal class MeshIdentity(context: Context, private val address: Long) : MeshS
             DirectKeys.restore(cipher.doFinal(bytes,12,bytes.size-12).decodeToString())
         }
     }
+    private fun addressOf(offer: ByteArray): Long {
+        val digest = MessageDigest.getInstance("SHA-256").digest(offer)
+        return java.nio.ByteBuffer.wrap(digest).long.and(Long.MAX_VALUE).coerceAtLeast(1L)
+    }
+
+    val address = existingAddress ?: addressOf(keys.offer())
     val card = nodeLabel(address) + ":" + bytes64(keys.offer())
     fun fingerprint(value: String) = bytes64(MessageDigest.getInstance("SHA-256").digest(value.encodeToByteArray()))
     fun trust(value: String) {
         require(value.length <= 1500)
         val id = value.substringBefore(':').toLong(16)
         require(validNode(id) && id != address && value.startsWith(nodeLabel(id) + ":"))
-        keys.pairWith(decode64(value.substringAfter(':')))
+        val offer = decode64(value.substringAfter(':'))
+        require(id <= 0xffff_ffffL || id == addressOf(offer))
+        keys.pairWith(offer)
         val old = prefs.getString(nodeLabel(id), null)
         require(old == value || (old == null && prefs.all.size < 129))
         check(prefs.edit().putString(nodeLabel(id), value).commit())

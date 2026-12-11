@@ -23,6 +23,11 @@ class MeshDeviceTest {
                 identity.trust(requireNotNull(args.getString("card")))
                 "verified"
             }
+            "syn" -> {
+                val peer = requireNotNull(args.getString("peer")).toLong(16)
+                assertThrows(IllegalStateException::class.java) { node.enqueue(peer, "premature send") }
+                node.checkReachability(peer)!!.toString()
+            }
             "send" -> node.enqueue(requireNotNull(args.getString("peer")).toLong(16), "Offline across two hops")!!.toString()
             else -> {
                 val id = UUID.fromString(args.getString("probe"))

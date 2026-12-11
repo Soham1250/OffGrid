@@ -7,6 +7,7 @@ import java.util.UUID
 internal const val PAGE = 16
 internal sealed interface Frame {
     data class Hello(val node: Long) : Frame
+    data class Topology(val links: List<LinkReport>) : Frame
     data class Offer(val ids: List<UUID>) : Frame
     data class Want(val ids: List<UUID>) : Frame
     data class Data(val packet: Packet) : Frame
@@ -48,11 +49,21 @@ internal object MeshWire {
         }
         when (frame) {
             is Frame.Hello -> { header(1, 0); number(frame.node) }
+            is Frame.Topology -> {
+                require(frame.links.size <= MAX_LINKS)
+                header(1, 11)
+                val data = ByteBuffer.allocate(frame.links.size * 25)
+                for (link in frame.links) {
+                    data.putLong(link.first).putLong(link.second).putLong(link.stamp).put(if (link.up) 1 else 0)
+                }
+                number(data.capacity().toLong(), 2)
+                out.write(data.array())
+            }
             is Frame.Offer -> page(1, frame.ids)
             is Frame.Want -> page(2, frame.ids)
             is Frame.Data -> with(frame.packet) {
-                val secure = kind == Kind.MESSAGE || kind == Kind.SIGNED_ACK
-                header(if (secure) 9 else 8, when (kind) { Kind.PROBE -> 3; Kind.ACK -> 4; Kind.MESSAGE -> 7; Kind.SIGNED_ACK -> 8 })
+                val secure = kind.authenticated
+                header(if (secure) 9 else 8, kind.tag)
                 uuid(id)
                 number(source)
                 number(destination)
@@ -105,10 +116,24 @@ internal object MeshWire {
                 checkWire(ids.distinct().size == ids.size)
                 if (type == 1L) Frame.Offer(ids) else Frame.Want(ids)
             }
-            3L, 4L, 7L, 8L -> {
+            11L -> {
+                checkWire(size == 3L)
+                val length = number(2)
+                checkWire(length == input.remaining().toLong() && length <= MAX_LINKS * 25 && length % 25 == 0L)
+                val links = List(length.toInt() / 25) {
+                    val first = input.long
+                    val second = input.long
+                    val stamp = input.long
+                    val state = byte()
+                    checkWire(first > 0 && second > first && stamp >= 0 && state <= 1)
+                    LinkReport(first, second, stamp, state == 1)
+                }
+                Frame.Topology(links)
+            }
+            3L, 4L, 7L, 8L, 9L, 10L -> {
                 val secure = type >= 7
                 checkWire(size == (if (secure) 11L else 10L))
-                Frame.Data(Packet(uuid(), when(type) { 3L -> Kind.PROBE; 4L -> Kind.ACK; 7L -> Kind.MESSAGE; else -> Kind.SIGNED_ACK },
+                Frame.Data(Packet(uuid(), Kind.entries.first { it.tag.toLong() == type },
                     number(), number(), number(), number(), hops(), hops(), uuid(), if (secure) {
                         val length = number(2)
                         checkWire(length in 1..3900 && input.remaining().toLong() == length)

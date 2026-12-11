@@ -15,6 +15,25 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class RoomMeshStoreTest {
+    @Test fun upgradeKeepsLegacyAddressAndForwardingHistory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, MeshDatabase::class.java).build()
+        try {
+            val rows = db.rows()
+            val legacyId = 0xfedcba98L
+            rows.insert(MeshDatabase.Address().apply { address = legacyId })
+            val node = RoomMeshStore(db).node()
+            assertEquals(legacyId, node.id)
+            val widePeer = 0x123456789abcdefL
+            val id = node.enqueue(widePeer)!!
+            val stored = rows.get(id.toString())!!
+            stored.forwarding = java.nio.ByteBuffer.allocate(5).putInt(0xdeadbeef.toInt()).put(2).array()
+            rows.put(stored)
+            assertNotNull(node.prepare(widePeer, id))
+            assertEquals(mapOf(0xdeadbeefL to 2, widePeer to 1), node.entries().single().peers)
+        } finally { db.close() }
+    }
+
     @Test fun ackWriteFailureRollsBackRecipientAdmission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, MeshDatabase::class.java).build()

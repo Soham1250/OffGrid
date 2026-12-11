@@ -9,3 +9,5 @@
 Before Phase 2, the owner requested a home screen, a required and revocable mesh participation choice, and RSA-3072 protection for direct sessions. This checkpoint does not enable forwarding or close the Phase 3 security gate.
 
 Phase 2 now has a foreground mesh test that carries generated probes and unverified return receipts over successive BLE links. Use the three-device procedure in the README for the hardware gate. The outstanding two-phone direct BLE check and the three-phone mesh demonstration require physical devices. Phase 3 adds offline contact verification, encrypted mesh messages and signed recipient receipts. An independent security review and physical handset tests remain open.
+
+The 0.4.0 field-test preview adds bounded link-state gossip, an all-pairs hop-count matrix, concurrent incoming/outgoing mesh links and signed preflight checks before private sends. Real handset concurrency and range remain hardware gates.

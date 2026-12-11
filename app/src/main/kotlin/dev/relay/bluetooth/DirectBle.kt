@@ -203,14 +203,15 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         mutableState.update { it.copy(status = "Synchronizing test inventory…", connected = true) }
         try {
             val node = withContext(Dispatchers.IO) { MeshRepository.node(context) }
-            val sync = MeshSync(node, connected)
-            connected.exchange {
-                var previous: Long? = null
-                while (true) {
-                    val peer = sync.round(initiator, previous)
-                    previous = peer
-                    status("Mesh inventory synchronized with " + nodeLabel(peer))
-                    delay(4_000)
+            MeshSync(node, connected).use { sync ->
+                connected.exchange {
+                    var previous: Long? = null
+                    while (true) {
+                        val peer = sync.round(initiator, previous)
+                        previous = peer
+                        status("Mesh inventory synchronized with " + nodeLabel(peer))
+                        delay(4_000)
+                    }
                 }
             }
         } catch (_: MeshProtocolException) {

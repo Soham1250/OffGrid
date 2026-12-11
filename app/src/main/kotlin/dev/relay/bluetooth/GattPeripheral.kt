@@ -38,6 +38,7 @@ internal class GattPeripheral(
     private val subscribed = CompletableDeferred<Unit>()
     private var pendingNotification: CompletableDeferred<Int>? = null
     private var peer: BluetoothDevice? = null
+    private val pendingMtus = mutableMapOf<BluetoothDevice, Int>()
     private var subscriptionDeadline: Job? = null
     private val link = GattTextLink(::notifyPeer)
     private lateinit var server: BluetoothGattServer
@@ -74,21 +75,8 @@ internal class GattPeripheral(
             }
 
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = post {
-                if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                    if (peer == null && !subscribed.isCompleted) {
-                        peer = device
-                        link.mtu = BleFrames.DEFAULT_MTU
-                        subscriptionDeadline = launch {
-                            delay(10_000)
-                            if (peer == device && !subscribed.isCompleted) {
-                                peer = null
-                                server.cancelConnection(device)
-                            }
-                        }
-                    } else if (device != peer) {
-                        server.cancelConnection(device)
-                    }
-                } else if (device == peer &&
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) pendingMtus.remove(device)
+                if (device == peer &&
                     (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED)
                 ) {
                     subscriptionDeadline?.cancel()
@@ -102,11 +90,22 @@ internal class GattPeripheral(
 
             override fun onMtuChanged(device: BluetoothDevice, mtu: Int) = post {
                 if (device == peer) link.mtu = mtu
+                else if (pendingMtus.size < 8 || device in pendingMtus) pendingMtus[device] = mtu
             }
 
             override fun onCharacteristicReadRequest(
                 device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic,
             ) = post {
+                // Android shares physical GATT links across client and server roles. Only
+                // an actual request for our characteristic identifies an incoming app peer.
+                if (peer == null && !subscribed.isCompleted && offset == 0 && characteristic.uuid == HOST_TOKEN_UUID) {
+                    peer = device
+                    link.mtu = pendingMtus.remove(device) ?: BleFrames.DEFAULT_MTU
+                    subscriptionDeadline = launch {
+                        delay(10_000)
+                        if (!subscribed.isCompleted && peer == device) peer = null
+                    }
+                }
                 if (device == peer && offset == 0 && characteristic.uuid == HOST_TOKEN_UUID) {
                     server.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, hostToken)
                 } else {

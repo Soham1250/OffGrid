@@ -56,6 +56,7 @@ import kotlinx.coroutines.cancel
 class MainActivity : ComponentActivity() {
     private val bluetoothScope = CoroutineScope(Dispatchers.Main.immediate)
     private val directBle by lazy { DirectBle(applicationContext, bluetoothScope) }
+    private val meshClient by lazy { DirectBle(applicationContext, bluetoothScope) }
     private var readiness by mutableStateOf(BluetoothReadiness.CHECKING)
     private val preferences by lazy { getSharedPreferences("relay_onboarding", MODE_PRIVATE) }
     private var meshAccepted by mutableStateOf(false)
@@ -87,11 +88,15 @@ class MainActivity : ComponentActivity() {
                     readiness = readiness,
                     ble = directBle.state.collectAsState().value,
                     meshAccepted = meshAccepted,
+                    client = meshClient.state.collectAsState().value,
+                    stopClient = meshClient::endSession,
                     acceptMesh = { setMeshParticipation(true) },
                     declineMesh = { setMeshParticipation(false) },
                     host = { mesh -> if (meshAccepted && readiness == BluetoothReadiness.READY) directBle.host(mesh) },
                     find = { mesh ->
-                        if (meshAccepted && readiness.canConnect()) directBle.find(mesh)
+                        if (meshAccepted && readiness.canConnect()) {
+                            if (mesh) meshClient.find(true) else directBle.find(false)
+                        }
                     },
                     stop = directBle::endSession,
                     send = directBle::send,
@@ -126,7 +131,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        directBle.stop()
+        stopAll()
         unregisterReceiver(bluetoothStateReceiver)
         super.onStop()
     }
@@ -136,16 +141,21 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun stopAll() {
+        directBle.stop()
+        meshClient.stop()
+    }
+
     private fun refreshReadiness() {
         readiness = checkBluetoothReadiness()
-        if (!readiness.canConnect()) directBle.stop()
+        if (!readiness.canConnect()) stopAll()
     }
 
     private fun setMeshParticipation(accepted: Boolean) {
         if (accepted && !readiness.canConnect()) return
         meshAccepted = accepted
         preferences.edit().putBoolean("accept_mesh_forwarding_v3", accepted).apply()
-        if (!accepted) directBle.stop()
+        if (!accepted) stopAll()
     }
 
     private fun requestEnableBluetooth() {
@@ -181,6 +191,8 @@ private fun BluetoothReadiness.canConnect() =
 private fun HomeScreen(
     readiness: BluetoothReadiness,
     ble: DirectBleState,
+    client: DirectBleState,
+    stopClient: () -> Unit,
     meshAccepted: Boolean,
     acceptMesh: () -> Unit,
     declineMesh: () -> Unit,
@@ -203,8 +215,8 @@ private fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("OffGrid", style = MaterialTheme.typography.headlineLarge)
-            Text("Offline messaging for nearby devices", style = MaterialTheme.typography.titleLarge)
-            Text("Talk directly over Bluetooth without Wi-Fi, mobile data, or an account.")
+            if (!meshMode) Text("Offline messaging for nearby devices", style = MaterialTheme.typography.titleLarge)
+            if (!meshMode) Text("Talk directly over Bluetooth without Wi-Fi, mobile data, or an account.")
             Text(
                 when (readiness) {
                     BluetoothReadiness.CHECKING -> "Checking Bluetooth…"
@@ -229,28 +241,32 @@ private fun HomeScreen(
                     if (!meshAccepted) {
                         MeshConsent(acceptMesh, declineMesh)
                     } else {
-                        TextButton(onClick = { meshMode = !meshMode }, enabled = !ble.active) {
+                        TextButton(onClick = { meshMode = !meshMode }, enabled = !ble.active && !client.active) {
                             Text(if (meshMode) "Switch to direct connection" else "Open mesh test")
                         }
-                        Text(if (meshMode) "Mesh test" else "Direct connection", style = MaterialTheme.typography.titleMedium)
-                        Text(ble.status)
-                        if (ble.active) {
-                            TextButton(onClick = stop) { Text("Stop session") }
-                        } else {
-                            if (readiness == BluetoothReadiness.READY) {
-                                Button(onClick = { host(meshMode) }) { Text(if (meshMode) "Host mesh link" else "Host connection") }
-                            }
-                            Button(onClick = { find(meshMode) }) { Text(if (meshMode) "Find mesh host" else "Find host") }
-                        }
                         if (meshMode) {
+                            FieldLinks(ble, client, readiness == BluetoothReadiness.READY,
+                                { host(true) }, { find(true) }, stop, stopClient)
                             MeshLab()
-                        } else if (ble.verified) {
+                        } else {
+                            Text("Direct connection", style = MaterialTheme.typography.titleMedium)
+                            Text(ble.status)
+                            if (ble.active) {
+                                TextButton(onClick = stop) { Text("Stop session") }
+                            } else {
+                                if (readiness == BluetoothReadiness.READY) {
+                                    Button(onClick = { host(false) }) { Text("Host connection") }
+                                }
+                                Button(onClick = { find(false) }) { Text("Find host") }
+                            }
+                        }
+                        if (!meshMode && ble.verified) {
                             TestMessageInput(ble.sendStatus, ble.sending, send)
                             ble.received?.let {
                                 Text("Last received", style = MaterialTheme.typography.titleMedium)
                                 Text(it)
                             }
-                        } else if (ble.connected) {
+                        } else if (!meshMode && ble.connected) {
                             ble.fingerprint?.let { fingerprint ->
                                 Text("Compare the entire fingerprint on both screens. Confirm only if they match.")
                                 SelectionContainer {
