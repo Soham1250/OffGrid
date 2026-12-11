@@ -39,6 +39,7 @@ internal class RoomMeshStore(private val db: MeshDatabase) : MeshStore, MeshRows
             expires = entry.packet.expires
             envelope = entry.packet.encode()
             receipt = entry.receipt
+            localBody = entry.localBody
             // A legacy record ends in an attempt count (1..4), or is empty.
             val buffer = ByteBuffer.allocate(entry.peers.size * 9 + 1)
             entry.peers.forEach { (peer, attempts) -> buffer.putLong(peer).put(attempts.toByte()) }
@@ -56,7 +57,7 @@ internal class RoomMeshStore(private val db: MeshDatabase) : MeshStore, MeshRows
                 repeat(forwarding.size / 9) { put(buffer.long, buffer.get().toInt()) }
             }
         }
-        return Entry(decodePacket(envelope), peers, receipt)
+        return Entry(decodePacket(envelope), peers, receipt, localBody)
     }
 }
 

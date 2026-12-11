@@ -28,7 +28,11 @@ class MeshDeviceTest {
                 assertThrows(IllegalStateException::class.java) { node.enqueue(peer, "premature send") }
                 node.checkReachability(peer)!!.toString()
             }
-            "send" -> node.enqueue(requireNotNull(args.getString("peer")).toLong(16), "Offline across two hops")!!.toString()
+            "latestReceived" -> {
+                val peer = requireNotNull(args.getString("peer")).toLong(16)
+                node.entries().filter { it.packet.kind == Kind.MESSAGE && it.packet.source == peer &&
+                    it.packet.destination == node.id }.maxBy { it.packet.created }.packet.id.toString()
+            }
             else -> {
                 val id = UUID.fromString(args.getString("probe"))
                 val entry = node.entries().single { it.packet.id == id }
@@ -42,13 +46,14 @@ class MeshDeviceTest {
                         assertEquals(2, entry.packet.hops)
                         assertTrue(node.accept(123, entry.packet))
                         assertEquals(1, node.entries().count { it.packet.id == id })
-                        assertEquals("Offline across two hops", identity.open(entry.packet))
+                        assertEquals("Offline across two hops ${args.getString("runId")}", identity.open(entry.packet))
                         assertNull(identity.open(entry.packet.copy(id = UUID.randomUUID())))
                         assertNull(identity.open(entry.packet.copy(sealed = entry.packet.sealed.reversed())))
                         assertEquals(1, node.entries().count { it.packet.kind == Kind.SIGNED_ACK && it.packet.body == id })
                     }
                     "receipt" -> {
                         assertTrue(entry.receipt)
+                        assertEquals("Offline across two hops ${args.getString("runId")}", identity.sentText(entry))
                         val ack = node.entries().single { it.packet.kind == Kind.SIGNED_ACK && it.packet.body == id }.packet
                         assertEquals(2, ack.hops)
                         assertEquals("stored", identity.open(ack))

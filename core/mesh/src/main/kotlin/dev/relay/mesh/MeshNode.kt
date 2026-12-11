@@ -30,7 +30,7 @@ data class Packet(
     val id: UUID, val kind: Kind, val source: Long, val destination: Long,
     val created: Long, val expires: Long, val hops: Int, val limit: Int, val body: UUID, val sealed: String = "",
 )
-data class Entry(val packet: Packet, val peers: Map<Long, Int> = emptyMap(), val receipt: Boolean = false)
+data class Entry(val packet: Packet, val peers: Map<Long, Int> = emptyMap(), val receipt: Boolean = false, val localBody: String? = null)
 
 interface MeshRows {
     fun prune(now: Long)
@@ -50,6 +50,7 @@ fun nodeLabel(id: Long): String = id.toString(16).padStart(if (id <= 0xffff_ffff
 
 interface MeshSecurity {
     fun seal(packet: Packet, text: String): String
+    fun sealLocal(id: UUID, text: String): String? = null
     fun open(packet: Packet): String?
 }
 
@@ -89,7 +90,11 @@ class MeshNode(
         if (text != null) check(challenge(destination, now)?.receipt == true) { "Check recipient reachability first" }
         val packet = Packet(UUID.randomUUID(), if (text == null) Kind.PROBE else Kind.MESSAGE, id, destination, now, now + DAY_MS,
             0, MAX_HOPS, UUID.randomUUID())
-        put(Entry(if (text == null) packet else packet.copy(sealed = requireNotNull(security).seal(packet, text))))
+        if (text == null) put(Entry(packet))
+        else {
+            val crypto = requireNotNull(security)
+            put(Entry(packet.copy(sealed = crypto.seal(packet, text)), localBody = crypto.sealLocal(packet.id, text)))
+        }
         packet.id
     }
 

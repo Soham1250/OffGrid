@@ -12,7 +12,8 @@ import androidx.room.RoomDatabase;
 
 import java.util.List;
 
-@Database(entities = {MeshDatabase.StoredPacket.class, MeshDatabase.Address.class}, version = 1)
+@Database(entities = {MeshDatabase.StoredPacket.class, MeshDatabase.Address.class}, version = 2,
+    autoMigrations = {@androidx.room.AutoMigration(from = 1, to = 2)})
 public abstract class MeshDatabase extends RoomDatabase {
     public abstract Rows rows();
 
@@ -23,6 +24,7 @@ public abstract class MeshDatabase extends RoomDatabase {
         @NonNull public byte[] envelope = new byte[0];
         @NonNull public byte[] forwarding = new byte[0];
         public boolean receipt;
+        @androidx.annotation.Nullable public String localBody;
     }
 
     @Entity(tableName = "local_address")

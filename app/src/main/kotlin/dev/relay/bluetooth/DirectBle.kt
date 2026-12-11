@@ -37,6 +37,9 @@ internal data class DirectBleState(
     val status: String = "Choose a role to start.",
     val active: Boolean = false,
     val connected: Boolean = false,
+    val peerId: Long? = null,
+    val mtu: Int? = null,
+    val lastSyncMs: Long? = null,
     val fingerprint: String? = null,
     val confirmedHere: Boolean = false,
     val verified: Boolean = false,
@@ -209,7 +212,10 @@ internal class DirectBle(private val context: Context, private val scope: Corout
                     while (true) {
                         val peer = sync.round(initiator, previous)
                         previous = peer
-                        status("Mesh inventory synchronized with " + nodeLabel(peer))
+                        mutableState.update { it.copy(
+                            status = "Mesh inventory synchronized with " + nodeLabel(peer),
+                            peerId = peer, mtu = connected.mtu, lastSyncMs = System.currentTimeMillis(),
+                        ) }
                         delay(4_000)
                     }
                 }
@@ -218,7 +224,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
             throw BleFailure("Mesh exchange ended or the peer sent invalid test data.")
         } finally {
             link = null
-            mutableState.update { it.copy(connected = false) }
+            mutableState.update { it.copy(connected = false, peerId = null, mtu = null, lastSyncMs = null) }
         }
     }
 

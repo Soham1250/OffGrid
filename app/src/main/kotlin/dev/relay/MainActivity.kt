@@ -56,7 +56,18 @@ import kotlinx.coroutines.cancel
 class MainActivity : ComponentActivity() {
     private val bluetoothScope = CoroutineScope(Dispatchers.Main.immediate)
     private val directBle by lazy { DirectBle(applicationContext, bluetoothScope) }
-    private val meshClient by lazy { DirectBle(applicationContext, bluetoothScope) }
+    private val notificationRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private fun meshCommand(action: String) {
+        val intent = Intent(this, MeshService::class.java).setAction(action)
+        try {
+            if (action == MeshService.HOST || action == MeshService.FIND) startForegroundService(intent)
+            else startService(intent)
+        } catch (_: android.app.ForegroundServiceStartNotAllowedException) {
+            android.widget.Toast.makeText(this, "Open OffGrid to start the mesh link.", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            refreshReadiness()
+        }
+    }
     private var readiness by mutableStateOf(BluetoothReadiness.CHECKING)
     private val preferences by lazy { getSharedPreferences("relay_onboarding", MODE_PRIVATE) }
     private var meshAccepted by mutableStateOf(false)
@@ -88,14 +99,20 @@ class MainActivity : ComponentActivity() {
                     readiness = readiness,
                     ble = directBle.state.collectAsState().value,
                     meshAccepted = meshAccepted,
-                    client = meshClient.state.collectAsState().value,
-                    stopClient = meshClient::endSession,
+                    meshSession = MeshService.state.collectAsState().value,
+                    stopClient = { meshCommand(MeshService.STOP_FIND) },
+                    stopHost = { meshCommand(MeshService.STOP_HOST) },
+                    allowNotifications = {
+                        if (Build.VERSION.SDK_INT >= 33) notificationRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    },
                     acceptMesh = { setMeshParticipation(true) },
                     declineMesh = { setMeshParticipation(false) },
-                    host = { mesh -> if (meshAccepted && readiness == BluetoothReadiness.READY) directBle.host(mesh) },
+                    host = { mesh -> if (meshAccepted && readiness == BluetoothReadiness.READY) {
+                        if (mesh) meshCommand(MeshService.HOST) else directBle.host(false)
+                    } },
                     find = { mesh ->
                         if (meshAccepted && readiness.canConnect()) {
-                            if (mesh) meshClient.find(true) else directBle.find(false)
+                            if (mesh) meshCommand(MeshService.FIND) else directBle.find(false)
                         }
                     },
                     stop = directBle::endSession,
@@ -131,7 +148,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        stopAll()
+        directBle.stop()
         unregisterReceiver(bluetoothStateReceiver)
         super.onStop()
     }
@@ -143,7 +160,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stopAll() {
         directBle.stop()
-        meshClient.stop()
+        stopService(Intent(this, MeshService::class.java))
     }
 
     private fun refreshReadiness() {
@@ -184,14 +201,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun BluetoothReadiness.canConnect() =
+internal fun BluetoothReadiness.canConnect() =
     this == BluetoothReadiness.READY || this == BluetoothReadiness.NO_ADVERTISING
 
 @Composable
 private fun HomeScreen(
     readiness: BluetoothReadiness,
     ble: DirectBleState,
-    client: DirectBleState,
+    meshSession: MeshSession,
+    stopHost: () -> Unit,
+    allowNotifications: () -> Unit,
     stopClient: () -> Unit,
     meshAccepted: Boolean,
     acceptMesh: () -> Unit,
@@ -205,7 +224,8 @@ private fun HomeScreen(
     openAppSettings: () -> Unit,
     enableBluetooth: () -> Unit,
 ) {
-    var meshMode by rememberSaveable { mutableStateOf(false) }
+    var meshSelected by rememberSaveable { mutableStateOf(false) }
+    val meshMode = meshSelected || meshSession.running
     Surface(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -241,13 +261,14 @@ private fun HomeScreen(
                     if (!meshAccepted) {
                         MeshConsent(acceptMesh, declineMesh)
                     } else {
-                        TextButton(onClick = { meshMode = !meshMode }, enabled = !ble.active && !client.active) {
-                            Text(if (meshMode) "Switch to direct connection" else "Open mesh test")
+                        TextButton(onClick = { meshSelected = !meshMode }, enabled = !ble.active && !meshSession.running) {
+                            Text(if (meshMode) "Switch to direct connection" else "Open mesh")
                         }
                         if (meshMode) {
-                            FieldLinks(ble, client, readiness == BluetoothReadiness.READY,
-                                { host(true) }, { find(true) }, stop, stopClient)
-                            MeshLab()
+                            MeshLab(meshSession, readiness, allowNotifications) {
+                                FieldLinks(meshSession.incoming, meshSession.outgoing, readiness == BluetoothReadiness.READY,
+                                    { host(true) }, { find(true) }, stopHost, stopClient)
+                            }
                         } else {
                             Text("Direct connection", style = MaterialTheme.typography.titleMedium)
                             Text(ble.status)

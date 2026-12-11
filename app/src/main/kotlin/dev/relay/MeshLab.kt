@@ -35,12 +35,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun MeshLab() {
+internal fun MeshLab(session: MeshSession, readiness: dev.relay.bluetooth.BluetoothReadiness, allowNotifications: () -> Unit, fieldLinks: @Composable () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var node by remember { mutableStateOf<MeshNode?>(null) }
-    var section by rememberSaveable { mutableStateOf("Test") }
+    var section by rememberSaveable { mutableStateOf("Chat") }
     var sampledAt by remember { mutableStateOf(0L) }
     var sampledTarget by remember { mutableStateOf<Long?>(null) }
     var route by remember { mutableStateOf<dev.relay.mesh.Route?>(null) }
@@ -69,20 +69,24 @@ internal fun MeshLab() {
     val current = node ?: run { Text(notice.ifEmpty { "Opening mesh storage…" }); return }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val myId = nodeLabel(current.id)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text("This phone’s routing ID", style = MaterialTheme.typography.labelLarge)
-            SelectionContainer { Text(myId, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleLarge) }
-            TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(myId)) }) { Text("Copy ID") }
-        }
-    }
-    val sections = listOf("Test", "Contacts", "Activity")
-    TabRow(selectedTabIndex = sections.indexOf(section)) {
+    val sections = listOf("Chat", "Nearby", "Test", "Contacts", "Activity")
+    ScrollableTabRow(edgePadding = 0.dp, selectedTabIndex = sections.indexOf(section)) {
         sections.forEach { name -> Tab(section == name, onClick = { section = name }, text = { Text(name) }) }
+    }
+    val fieldState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    if (section == "Test") fieldState.SaveableStateProvider("links") { fieldLinks() }
+    if (section == "Contacts" || section == "Test") {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text("This phone’s routing ID", style = MaterialTheme.typography.labelLarge)
+                SelectionContainer { Text(myId, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleLarge) }
+                TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(myId)) }) { Text("Copy ID") }
+            }
+        }
     }
     val identity = current.security as? dev.relay.database.MeshIdentity
     var contact by remember { mutableStateOf("") }
-    var draft by remember { mutableStateOf("") }
+    var draft by remember(destination) { mutableStateOf("") }
     if (identity != null && section == "Contacts") {
         Text("Pair the sender and recipient", style = MaterialTheme.typography.titleMedium)
         Text("Exchange public cards offline. Compare the full fingerprint on the other phone before verifying.")
@@ -92,16 +96,38 @@ internal fun MeshLab() {
         if (contact.isNotEmpty()) {
             Text("Compare with the fingerprint on the peer’s phone: " + identity.fingerprint(contact))
             Button(onClick = {
-                notice = try { identity.trust(contact); destination = contact.substringBefore(':'); contact = ""; section = "Test"; "Contact verified" }
+                notice = try { identity.trust(contact); destination = contact.substringBefore(':'); contact = ""; section = "Chat"; "Contact verified" }
                     catch (_: Exception) { "Invalid or conflicting contact card" }
             }) { Text("Verify matching fingerprint") }
         }
     }
     val target = destination.toLongOrNull(16) ?: 0
-    if (section == "Test") {
-        OutlinedTextField(destination, { if (it.length <= 16 && it.all { ch -> ch in "0123456789abcdefABCDEF" }) destination = it },
-            modifier = Modifier.fillMaxWidth(), label = { Text("Destination routing ID") }, singleLine = true)
+    if (section == "Nearby") NearbyPanel(session, readiness, allowNotifications)
+    if (section == "Chat" && identity != null) {
+        val contacts = identity.contacts()
+        var picker by remember { mutableStateOf(false) }
+        Text("Conversation", style = MaterialTheme.typography.titleLarge)
+        if (contacts.isEmpty()) {
+            Text("Verify a contact to start a conversation.")
+            TextButton(onClick = { section = "Contacts" }) { Text("Add a contact") }
+        } else Box {
+            OutlinedButton(onClick = { picker = true }) { Text(if (target in contacts) nodeLabel(target) else "Choose a contact") }
+            DropdownMenu(expanded = picker, onDismissRequest = { picker = false }) {
+                contacts.forEach { id -> DropdownMenuItem(text = { Text(nodeLabel(id)) }, onClick = {
+                    destination = nodeLabel(id)
+                    notice = ""
+                    picker = false
+                }) }
+            }
+        }
+        if (target in contacts) Conversation(entries, current.id, target, identity)
+    }
+    if (section == "Test" || section == "Chat") {
+        if (section == "Test") {
+            OutlinedTextField(destination, { if (it.length <= 16 && it.all { ch -> ch in "0123456789abcdefABCDEF" }) destination = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("Destination routing ID") }, singleLine = true)
             if (identity?.known(target) != true) Text("Verify the destination in Contacts to check reachability and send private text.")
+        }
         if (identity?.known(target) == true) {
             val check = entries.firstOrNull { it.packet.kind == Kind.SYN && it.packet.source == current.id &&
                 it.packet.destination == target && it.packet.expires > System.currentTimeMillis() }
@@ -141,8 +167,8 @@ internal fun MeshLab() {
             }) { Text("Send encrypted mesh message") }
         }
         var probesOpen by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { probesOpen = !probesOpen }) { Text(if (probesOpen) "Hide public probe" else "Public probe test") }
-        if (probesOpen) {
+        if (section == "Test") TextButton(onClick = { probesOpen = !probesOpen }) { Text(if (probesOpen) "Hide public probe" else "Public probe test") }
+        if (section == "Test" && probesOpen) {
             Text("Send a generated token with an unverified return receipt.")
             Button(enabled = !busy && destination.equals(nodeLabel(target), ignoreCase = true) && validNode(target) && target != current.id, onClick = {
                 busy = true

@@ -19,6 +19,7 @@ private fun decode64(value: String) = Base64.getDecoder().decode(value)
 internal class MeshIdentity(context: Context, existingAddress: Long?) : MeshSecurity {
     private val prefs = context.getSharedPreferences("mesh_identity", Context.MODE_PRIVATE)
     private val keys: DirectKeys
+    private val storageKey: SecretKey
     init {
         val vault = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "offgrid.mesh.wrap.v1"
@@ -27,6 +28,7 @@ internal class MeshIdentity(context: Context, existingAddress: Long?) : MeshSecu
                 .setBlockModes("GCM").setEncryptionPaddings("NoPadding").setKeySize(256).build())
             generateKey()
         }
+        storageKey = key
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val saved = prefs.getString("identity", null)
         keys = if (saved == null) {
@@ -59,6 +61,26 @@ internal class MeshIdentity(context: Context, existingAddress: Long?) : MeshSecu
         require(old == value || (old == null && prefs.all.size < 129))
         check(prefs.edit().putString(nodeLabel(id), value).commit())
     }
+    fun contacts() = prefs.all.keys.mapNotNull { it.toLongOrNull(16) }.sorted()
+
+    override fun sealLocal(id: java.util.UUID, text: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, storageKey)
+        cipher.updateAAD("OffGrid.chat/$id".encodeToByteArray())
+        return bytes64(cipher.iv + cipher.doFinal(text.encodeToByteArray()))
+    }
+
+    fun sentText(entry: Entry): String? {
+        val sealed = entry.localBody ?: return null
+        return try {
+            val bytes = decode64(sealed)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, storageKey, GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            cipher.updateAAD("OffGrid.chat/${entry.packet.id}".encodeToByteArray())
+            cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
+        } catch (_: java.security.GeneralSecurityException) { null }
+    }
+
     fun known(id: Long) = prefs.contains(nodeLabel(id))
     private fun session(peer: Long) = keys.pairWith(decode64(requireNotNull(prefs.getString(nodeLabel(peer), null)).substringAfter(':')))
     private fun prefix(p: Packet) = "OffGrid.mesh.v1/" + bytes64(p.copy(hops=0, sealed="").encode()) + "/"

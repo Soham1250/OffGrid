@@ -15,6 +15,29 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class RoomMeshStoreTest {
+    @Test fun migrateVersionOneKeepsPacketsAndAddress() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "mesh-migration-" + UUID.randomUUID()
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { old ->
+                old.execSQL("CREATE TABLE local_address (singleton INTEGER PRIMARY KEY NOT NULL, address INTEGER NOT NULL)")
+                old.execSQL("CREATE TABLE packets (id TEXT PRIMARY KEY NOT NULL, expires INTEGER NOT NULL, " +
+                    "envelope BLOB NOT NULL, forwarding BLOB NOT NULL, receipt INTEGER NOT NULL)")
+                old.execSQL("INSERT INTO local_address VALUES (1, 45)")
+                old.execSQL("INSERT INTO packets VALUES ('legacy', 100, X'01', X'', 1)")
+                old.version = 1
+            }
+            val db = Room.databaseBuilder(context, MeshDatabase::class.java, name).build()
+            try {
+                assertEquals(45L, db.rows().address().address)
+                val row = db.rows().get("legacy")
+                assertTrue(row.receipt)
+                assertArrayEquals(byteArrayOf(1), row.envelope)
+                assertNull(row.localBody)
+            } finally { db.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun upgradeKeepsLegacyAddressAndForwardingHistory() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, MeshDatabase::class.java).build()

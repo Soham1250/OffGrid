@@ -12,7 +12,7 @@
   <header class="masthead wrap">
     <a class="wordmark" href="#top"><img src="offgrid.png" width="28" height="28" alt="">OffGrid</a>
     <nav aria-label="Main navigation">
-      <a href="#how">How it works</a>
+      <a href="#how">Three-phone test</a>
       <a href="#roadmap">Roadmap</a>
       <a href="https://github.com/Soham1250/OffGrid">GitHub</a>
     </nav>
@@ -23,8 +23,8 @@
         <p class="eyebrow"><span class="dot"></span> OffGrid for Android</p>
         <h1 id="title">One more hop.<br><em>Still offline.</em></h1>
         <p class="lede">A phone between you and your contact can relay encrypted text over Bluetooth. Follow a message across two hops and see when the recipient confirms delivery.</p>
-        <a class="button" href="OffGrid.apk" download="OffGrid.apk">Download Android APK</a>
-        <p class="meta">Android 12+ · 0.4.0 field-test preview · Debug APK</p>
+        <a class="button" href="OffGrid.apk?v=0.5.0" download="OffGrid.apk">Download OffGrid 0.5.0</a>
+        <p class="meta">Android 12+ · Phase 4 field-test preview · Debug APK</p>
       </div>
       <figure class="signal" aria-label="Two Bluetooth links connect sender A to recipient C through relay B">
         <div class="signal-head"><span>TWO-HOP TEST</span><span><i class="dot"></i> BLE</span></div>
@@ -40,14 +40,16 @@
     <section class="section wrap" id="how">
       <div class="section-heading">
         <p class="eyebrow">Try the mesh</p>
-        <h2>Set up three phones.</h2>
-        <p>Choose a sender (A), a relay (B) and a recipient (C). Keep OffGrid open on all three phones during the test.</p>
+        <h2>Test with the relay screen off.</h2>
+        <p>Use three Android 12+ phones. A sends a fresh phrase, B relays it with its screen locked, and C returns a signed receipt.</p>
       </div>
       <ol class="steps">
-        <li><span class="step-no">01</span><div><h3>Prepare the phones</h3><p>Install OffGrid.apk on each phone. Check that their clocks agree, enable airplane mode, leave Wi-Fi off and turn Bluetooth on. Grant Nearby devices access, accept mesh participation and tap <strong>Open mesh test</strong>. Select each phone’s role.</p></div></li>
-        <li><span class="step-no">02</span><div><h3>Pair A and C</h3><p>In <strong>Contacts</strong>, exchange A’s and C’s public cards offline. Compare each full fingerprint with the one on the other phone and verify it. B just needs to forward packets. On A, check that <strong>Test</strong> shows C’s routing ID.</p></div></li>
-        <li><span class="step-no">03</span><div><h3>Connect through B</h3><p>Host on C, then find C from B. Once connected, host on B and find B from A. Keep both links open. On A, look for <strong>2 hops</strong> via B’s routing ID. To measure physical reach, first check that A cannot find C at that placement with B absent.</p></div></li>
-        <li><span class="step-no">04</span><div><h3>Send and check delivery</h3><p>On A, tap <strong>Check reachability</strong>. After C’s signed reply arrives, send a test phrase. In <strong>Activity</strong>, match the packet ID across all three phones and read the phrase on C. A shows <strong>Delivered</strong> when it verifies C’s receipt for that message.</p></div></li>
+        <li><span class="step-no">01</span><div><h3>Install on all three phones</h3><p>Open the downloaded OffGrid.apk on each phone and choose Install or Update. If prompted, allow installs from the browser or file manager you used. Check that the clocks agree within five seconds. Enable airplane mode, leave Wi-Fi off and turn Bluetooth on.</p></div></li>
+        <li><span class="step-no">02</span><div><h3>Verify A and C</h3><p>On each phone, grant Nearby devices access, accept mesh participation and tap <strong>Open mesh</strong>. In <strong>Contacts</strong>, exchange A’s and C’s public cards offline. Paste each card on the opposite phone, compare the full fingerprints and verify. B only needs to forward packets.</p></div></li>
+        <li><span class="step-no">03</span><div><h3>Connect both links</h3><p>Under <strong>Test</strong>, tap <strong>Host mesh link</strong> on C and <strong>Find mesh host</strong> on B. Once synchronized, host on B and find B from A. On B, open <strong>Nearby</strong> and confirm the service is running with one incoming peer (A) and one outgoing peer (C).</p></div></li>
+        <li><span class="step-no">04</span><div><h3>Confirm the two-hop route</h3><p>On A, open <strong>Chat</strong> and choose C. Look for <strong>2 hops</strong> via B’s routing ID. Tap <strong>Check reachability</strong> and wait for C’s signed reply. On C, open Chat and select A.</p></div></li>
+        <li><span class="step-no">05</span><div><h3>Lock B, then send</h3><p>Press B’s power button to switch off its display. Leave B locked. On A, enter a new phrase and tap <strong>Send encrypted mesh message</strong>. If the five-minute check expires, repeat the reachability check on A.</p></div></li>
+        <li><span class="step-no">06</span><div><h3>Verify before waking B</h3><p>Read the exact new phrase on C and look for <strong>Delivered</strong> beside that message on A. Record the time to receipt and how long B was locked. Then wake B and match the relayed packet ID in <strong>Activity</strong> across the three phones.</p></div></li>
       </ol>
     </section>
 
@@ -64,10 +66,10 @@
           <div><dt>Encrypted direct Bluetooth</dt><dd>Emulator tested</dd></div>
           <div><dt>Store-and-forward mesh</dt><dd>Emulator tested</dd></div>
           <div><dt>Offline contacts and signed receipts</dt><dd>Prototype</dd></div>
-          <div><dt>Chat, diagnostics, and reliability</dt><dd>Planned</dd></div>
+          <div><dt>Chat and screen-off forwarding</dt><dd>Emulator tested</dd></div>
           <div><dt>Offline demo and measured results</dt><dd>Planned</dd></div>
         </dl>
-        <p class="note">Three Android 14 emulators demonstrated two-hop delivery and a signed return receipt. Physical range, simultaneous incoming and outgoing links on handsets, and independent security review remain open.</p>
+        <p class="note">Three Android 14 emulators passed this test with the relay asleep through delivery and receipt verification. Physical range, overnight standby and handset battery use still need field measurements.</p>
       </div>
     </section>
   </main>
