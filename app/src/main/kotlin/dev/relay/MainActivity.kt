@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        meshAccepted = preferences.getBoolean("accept_mesh_forwarding_v2", false)
+        meshAccepted = preferences.getBoolean("accept_mesh_forwarding_v3", false)
         setContent {
             MaterialTheme(
                 colorScheme = if (isSystemInDarkTheme()) {
@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
     private fun setMeshParticipation(accepted: Boolean) {
         if (accepted && !readiness.canConnect()) return
         meshAccepted = accepted
-        preferences.edit().putBoolean("accept_mesh_forwarding_v2", accepted).apply()
+        preferences.edit().putBoolean("accept_mesh_forwarding_v3", accepted).apply()
         if (!accepted) directBle.stop()
     }
 
@@ -202,7 +202,7 @@ private fun HomeScreen(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Relay", style = MaterialTheme.typography.headlineLarge)
+            Text("OffGrid", style = MaterialTheme.typography.headlineLarge)
             Text("Offline messaging for nearby devices", style = MaterialTheme.typography.titleLarge)
             Text("Talk directly over Bluetooth without Wi-Fi, mobile data, or an account.")
             Text(
@@ -279,11 +279,11 @@ private fun MeshConsent(accept: () -> Unit, decline: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Participate in the mesh", style = MaterialTheme.typography.titleMedium)
-            Text("In mesh test mode your phone stores generated probes and receipts and forwards them over Bluetooth while a link is open. Test routing IDs and receipts are public and unverified.")
-            Text("Accept to use Relay. Withdrawing stops connections and forwarding. Test records expire after 24 hours.")
+            Text("In mesh test mode your phone stores and forwards encrypted messages, receipts and public test probes over Bluetooth while a link is open. Routing IDs are visible to nearby peers.")
+            Text("Accept to use OffGrid. Withdrawing stops connections and forwarding. Test records expire after 24 hours.")
             Button(onClick = accept) { Text("Accept and continue") }
             TextButton(onClick = { decline(); declined = true }) { Text("Not now") }
-            if (declined) Text("Accept mesh participation to use Relay.")
+            if (declined) Text("Accept mesh participation to use OffGrid.")
         }
     }
 }

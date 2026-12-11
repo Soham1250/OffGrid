@@ -68,7 +68,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
             var wasConnected = false
             try {
                 GattPeripheral(context, manager, hostToken, if (mesh) MESH_SERVICE_UUID else SERVICE_UUID).run(
-                    onAdvertising = { status(if (mesh) "Advertising mesh test over BLE…" else "Advertising Relay over BLE…") },
+                    onAdvertising = { status(if (mesh) "Advertising mesh test over BLE…" else "Advertising OffGrid over BLE…") },
                     exchange = {
                         wasConnected = true
                         if (mesh) meshExchange(it, false) else exchange(it)
@@ -82,7 +82,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         }
     }
 
-    fun find(mesh: Boolean) = start("Scanning for a Relay host…") { manager ->
+    fun find(mesh: Boolean) = start("Scanning for a OffGrid host…") { manager ->
         val serviceId = if (mesh) MESH_SERVICE_UUID else SERVICE_UUID
         var expectedHost: ByteArray? = null
         val rejectedHosts = mutableSetOf<BluetoothDevice>()
@@ -90,7 +90,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
         while (true) {
             try {
                 val device = scan(manager, rejectedHosts, serviceId)
-                status("Connecting to Relay host…")
+                status("Connecting to OffGrid host…")
                 try {
                     GattCentral(context, serviceId).run(device, expectedHost) { connected, token ->
                         expectedHost = token
@@ -100,7 +100,7 @@ internal class DirectBle(private val context: Context, private val scope: Corout
                     }
                 } catch (_: UnexpectedBleHost) {
                     rejectedHosts.add(device)
-                    throw BleFailure("Discovered a different Relay host.")
+                    throw BleFailure("Discovered a different OffGrid host.")
                 }
             } catch (failure: BleFailure) {
                 if (failures == 3 || (failures == 0 && expectedHost == null)) throw failure

@@ -15,7 +15,7 @@ import java.util.concurrent.Callable
 
 internal class RoomMeshStore(private val db: MeshDatabase) : MeshStore, MeshRows {
     private val dao = db.rows()
-    fun node(): MeshNode {
+    fun node(context: Context? = null): MeshNode {
         val address = db.runInTransaction(Callable {
             dao.address() ?: MeshDatabase.Address().also { row ->
                 val random = SecureRandom()
@@ -23,7 +23,7 @@ internal class RoomMeshStore(private val db: MeshDatabase) : MeshStore, MeshRows
                 dao.insert(row)
             }
         })
-        return MeshNode(address.address, this)
+        return MeshNode(address.address, this, context?.let { MeshIdentity(it, address.address) })
     }
 
     override fun <T> transaction(block: MeshRows.() -> T): T = db.runInTransaction(Callable { block() })
@@ -60,6 +60,6 @@ internal object MeshRepository {
     fun node(context: Context): MeshNode = instance ?: synchronized(this) {
         instance ?: RoomMeshStore(Room.databaseBuilder(
             context.applicationContext, MeshDatabase::class.java, "mesh-test.db",
-        ).build()).node().also { instance = it }
+        ).build()).node(context).also { instance = it }
     }
 }

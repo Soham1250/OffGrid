@@ -30,10 +30,14 @@ private const val VERSION: Byte = 1
 class SecureProtocolException : Exception("Encrypted session data could not be verified.")
 
 /** Fresh encryption and signing keys for a single direct connection. */
-class DirectKeys private constructor(
+class DirectKeys constructor(
     private val encryption: KeyPair,
     private val signing: KeyPair,
 ) {
+    fun privateEncoding(): String = listOf(encryption, signing).joinToString(".") {
+        Base64.getEncoder().encodeToString(it.private.encoded)
+    }
+
     fun offer(): ByteArray {
         val first = encryption.public.encoded
         val second = signing.public.encoded
@@ -64,6 +68,16 @@ class DirectKeys private constructor(
     }
 
     companion object {
+        fun restore(encoded: String): DirectKeys {
+            val factory = KeyFactory.getInstance("RSA")
+            val pairs = encoded.split('.').map {
+                val key = factory.generatePrivate(java.security.spec.PKCS8EncodedKeySpec(Base64.getDecoder().decode(it))) as java.security.interfaces.RSAPrivateCrtKey
+                KeyPair(factory.generatePublic(java.security.spec.RSAPublicKeySpec(key.modulus, key.publicExponent)), key)
+            }
+            require(pairs.size == 2)
+            return DirectKeys(pairs.first(), pairs.last())
+        }
+
         fun generate(): DirectKeys = checked {
             val generator = KeyPairGenerator.getInstance("RSA").apply { initialize(RSA_BITS) }
             DirectKeys(generator.generateKeyPair(), generator.generateKeyPair())

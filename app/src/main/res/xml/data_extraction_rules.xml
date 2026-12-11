@@ -1,9 +1,11 @@
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="mesh_identity.xml" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="relay_onboarding.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="mesh_identity.xml" />
         <exclude domain="database" path="." />
         <exclude domain="sharedpref" path="relay_onboarding.xml" />
     </device-transfer>

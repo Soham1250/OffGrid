@@ -51,7 +51,8 @@ internal object MeshWire {
             is Frame.Offer -> page(1, frame.ids)
             is Frame.Want -> page(2, frame.ids)
             is Frame.Data -> with(frame.packet) {
-                header(8, if (kind == Kind.PROBE) 3 else 4)
+                val secure = kind == Kind.MESSAGE || kind == Kind.SIGNED_ACK
+                header(if (secure) 9 else 8, when (kind) { Kind.PROBE -> 3; Kind.ACK -> 4; Kind.MESSAGE -> 7; Kind.SIGNED_ACK -> 8 })
                 uuid(id)
                 number(source)
                 number(destination)
@@ -60,6 +61,7 @@ internal object MeshWire {
                 number(hops.toLong())
                 number(limit.toLong())
                 uuid(body)
+                if (secure) { val bytes = sealed.encodeToByteArray(); require(bytes.size <= 3900); number(bytes.size.toLong(), 2); out.write(bytes) }
             }
             is Frame.Skip -> { header(1, 5); uuid(frame.id) }
             is Frame.Stored -> { header(2, 6); uuid(frame.id); number(if (frame.accepted) 1 else 0) }
@@ -69,7 +71,7 @@ internal object MeshWire {
 
     fun decode(bytes: ByteArray): Frame {
         fun checkWire(ok: Boolean) { if (!ok) throw MeshProtocolException() }
-        checkWire(bytes.size in 3..320)
+        checkWire(bytes.size in 3..4096)
         val input = ByteBuffer.wrap(bytes)
         fun byte(): Int {
             checkWire(input.hasRemaining())
@@ -103,10 +105,15 @@ internal object MeshWire {
                 checkWire(ids.distinct().size == ids.size)
                 if (type == 1L) Frame.Offer(ids) else Frame.Want(ids)
             }
-            3L, 4L -> {
-                checkWire(size == 10L)
-                Frame.Data(Packet(uuid(), if (type == 3L) Kind.PROBE else Kind.ACK,
-                    number(), number(), number(), number(), hops(), hops(), uuid()))
+            3L, 4L, 7L, 8L -> {
+                val secure = type >= 7
+                checkWire(size == (if (secure) 11L else 10L))
+                Frame.Data(Packet(uuid(), when(type) { 3L -> Kind.PROBE; 4L -> Kind.ACK; 7L -> Kind.MESSAGE; else -> Kind.SIGNED_ACK },
+                    number(), number(), number(), number(), hops(), hops(), uuid(), if (secure) {
+                        val length = number(2)
+                        checkWire(length in 1..3900 && input.remaining().toLong() == length)
+                        ByteArray(length.toInt()).also { input.get(it) }.toString(Charsets.US_ASCII)
+                    } else ""))
             }
             5L -> { checkWire(size == 3L); Frame.Skip(uuid()) }
             6L -> {

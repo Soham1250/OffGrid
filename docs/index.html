@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="OffGrid is building Relay, an Android messenger that sends encrypted text directly over Bluetooth. Download the Android preview.">
+  <meta name="description" content="OffGrid is building OffGrid, an Android messenger that sends encrypted text directly over Bluetooth. Download the Android preview.">
   <meta name="theme-color" content="#101512">
-  <title>OffGrid — Offline messaging over Bluetooth</title>
+  <link rel="icon" href="offgrid.png"><title>OffGrid — Offline messaging over Bluetooth</title>
   <link rel="stylesheet" href="offgrid.css">
 </head>
 <body>
   <header class="masthead wrap">
-    <a class="wordmark" href="#top"><span class="mark" aria-hidden="true"></span>OffGrid</a>
+    <a class="wordmark" href="#top"><img src="offgrid.png" width="28" height="28" alt="">OffGrid</a>
     <nav aria-label="Main navigation">
       <a href="#how">How it works</a>
       <a href="#roadmap">Roadmap</a>
@@ -20,13 +20,13 @@
   <main id="top">
     <section class="hero wrap" aria-labelledby="title">
       <div>
-        <p class="eyebrow"><span class="dot"></span> Relay for Android</p>
+        <p class="eyebrow"><span class="dot"></span> OffGrid for Android</p>
         <h1 id="title">Message nearby.<br><em>Stay offline.</em></h1>
-        <p class="lede">Relay sends encrypted text directly between nearby Android devices over Bluetooth. It works without mobile data, Wi-Fi, or an account.</p>
-        <a class="button" href="relay-phase2.apk">Download Android APK</a>
-        <p class="meta">Android 12+ · Phase 2 debug preview · 25 MB</p>
+        <p class="lede">OffGrid sends encrypted text directly between nearby Android devices over Bluetooth. It works without mobile data, Wi-Fi, or an account.</p>
+        <a class="button" href="offgrid-phase3.apk">Download Android APK</a>
+        <p class="meta">Android 12+ · Phase 3 debug preview · 21.8 MB</p>
       </div>
-      <figure class="signal" aria-label="Two Relay phones connected directly by Bluetooth Low Energy">
+      <figure class="signal" aria-label="Two OffGrid phones connected directly by Bluetooth Low Energy">
         <div class="signal-head"><span>DIRECT SESSION</span><span><i class="dot"></i> BLE</span></div>
         <div class="radar" aria-hidden="true">
           <div class="ring ring-large"></div><div class="ring ring-medium"></div><div class="ring ring-small"></div>
@@ -41,12 +41,12 @@
       <div class="section-heading">
         <p class="eyebrow">Try the mesh</p>
         <h2>Set up three phones.</h2>
-        <p>Install this build on A, B and C. The mesh carries generated probes and unverified receipts.</p>
+        <p>Install this build on A, B and C. The mesh carries encrypted text and signed receipts.</p>
       </div>
       <ol class="steps">
-        <li><span class="step-no">01</span><div><h3>Install Relay</h3><p>Open the downloaded APK on all three Android phones. If Android asks, allow app installs from the browser or file manager you used.</p></div></li>
-        <li><span class="step-no">02</span><div><h3>Connect over Bluetooth</h3><p>Turn on Bluetooth, grant Nearby devices access, and accept mesh participation for the preview. Open <strong>Mesh test</strong> on each phone. On A, enter the destination phone's routing ID and queue a test probe.</p></div></li>
-        <li><span class="step-no">03</span><div><h3>Carry the probe and return receipt</h3><p>Host on A and find it from B. Stop both sessions, host on C and find it from B. Once B holds the receipt, reconnect B to A and check for the unverified test receipt.</p></div></li>
+        <li><span class="step-no">01</span><div><h3>Install OffGrid</h3><p>Open the downloaded APK on all three Android phones. If Android asks, allow app installs from the browser or file manager you used.</p></div></li>
+        <li><span class="step-no">02</span><div><h3>Connect over Bluetooth</h3><p>Turn on Bluetooth, grant Nearby devices access, and accept mesh participation for the preview. Open <strong>Mesh test</strong> on each phone. Exchange A and C’s public cards offline and verify each fingerprint on both screens. On A, enter C’s routing ID and send an encrypted mesh message.</p></div></li>
+        <li><span class="step-no">03</span><div><h3>Carry the message and signed receipt</h3><p>Host on A and find it from B. Stop both sessions, host on C and find it from B. Once B holds the receipt, reconnect B to A and check for Delivered.</p></div></li>
       </ol>
     </section>
 
@@ -54,7 +54,7 @@
       <div class="section-heading">
         <p class="eyebrow">Project roadmap</p>
         <h2>From two phones<br>to a mesh.</h2>
-        <p>OffGrid is an OpenAI × GeeksforGeeks hackathon project. Phase 2 tests whether an intermediary can carry a probe across disconnected encounters.</p>
+        <p>OffGrid is an OpenAI × GeeksforGeeks hackathon project. Phase 3 lets a verified contact receive private text carried across disconnected Bluetooth encounters.</p>
         <a class="text-link" href="https://github.com/Soham1250/OffGrid/blob/main/docs/ARCHITECTURE.md">Read the architecture</a>
       </div>
       <div>
@@ -62,16 +62,16 @@
           <div><dt>Android foundation</dt><dd>Implemented</dd></div>
           <div><dt>Encrypted direct Bluetooth</dt><dd>Emulator tested</dd></div>
           <div><dt>Store-and-forward mesh</dt><dd>Emulator tested</dd></div>
-          <div><dt>Verified offline contacts and security review</dt><dd>Planned</dd></div>
+          <div><dt>Offline contacts and signed receipts</dt><dd>Prototype</dd></div>
           <div><dt>Chat, diagnostics, and reliability</dt><dd>Planned</dd></div>
           <div><dt>Offline demo and measured results</dt><dd>Planned</dd></div>
         </dl>
-        <p class="note">Two Android 14 emulators passed encrypted transfer and reconnect verification. Physical-phone testing and a security review remain open. Three virtual phones passed the two-hop probe and return-receipt test.</p>
+        <p class="note">Two Android 14 emulators passed encrypted transfer and reconnect verification. Physical-phone testing and a security review remain open. Three Android 14 emulators passed the encrypted two-hop transfer and verified the signed return receipt.</p>
       </div>
     </section>
   </main>
   <footer class="foot wrap">
-    <a class="wordmark" href="#top"><span class="mark" aria-hidden="true"></span>OffGrid</a>
+    <a class="wordmark" href="#top"><img src="offgrid.png" width="28" height="28" alt="">OffGrid</a>
     <a href="https://github.com/Soham1250/OffGrid/blob/main/README.md#three-device-mesh-test">Three-phone test instructions</a>
   </footer>
 </body>

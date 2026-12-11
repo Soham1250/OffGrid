@@ -11,12 +11,12 @@ private const val MAX_PEERS = 16
 internal const val MAX_TRIES = 3
 private const val KNOWN = MAX_TRIES + 1
 
-enum class Kind { PROBE, ACK }
+enum class Kind { PROBE, ACK, MESSAGE, SIGNED_ACK }
 
 /** The body is a generated 16-byte test token, or the original probe ID for an ACK. */
 data class Packet(
     val id: UUID, val kind: Kind, val source: Long, val destination: Long,
-    val created: Long, val expires: Long, val hops: Int, val limit: Int, val body: UUID,
+    val created: Long, val expires: Long, val hops: Int, val limit: Int, val body: UUID, val sealed: String = "",
 )
 data class Entry(val packet: Packet, val peers: Map<Long, Int> = emptyMap(), val receipt: Boolean = false)
 
@@ -36,8 +36,13 @@ interface MeshStore {
 fun validNode(id: Long) = id in 1..0xffff_ffffL
 fun nodeLabel(id: Long): String = id.toString(16).padStart(8, '0')
 
+interface MeshSecurity {
+    fun seal(packet: Packet, text: String): String
+    fun open(packet: Packet): String?
+}
+
 class MeshNode(
-    val id: Long, private val store: MeshStore, private val clock: () -> Long = System::currentTimeMillis,
+    val id: Long, private val store: MeshStore, val security: MeshSecurity? = null, private val clock: () -> Long = System::currentTimeMillis,
 ) {
     init { require(validNode(id)) }
 
@@ -49,12 +54,12 @@ class MeshNode(
 
     fun entries(): List<Entry> = live { all() }
 
-    fun enqueue(destination: Long): UUID? = live { now ->
+    fun enqueue(destination: Long, text: String? = null): UUID? = live { now ->
         require(validNode(destination) && destination != id)
         if (count() >= MAX_PACKETS - ACK_RESERVE) return@live null
-        val packet = Packet(UUID.randomUUID(), Kind.PROBE, id, destination, now, now + DAY_MS,
+        val packet = Packet(UUID.randomUUID(), if (text == null) Kind.PROBE else Kind.MESSAGE, id, destination, now, now + DAY_MS,
             0, MAX_HOPS, UUID.randomUUID())
-        put(Entry(packet))
+        put(Entry(if (text == null) packet else packet.copy(sealed = requireNotNull(security).seal(packet, text))))
         packet.id
     }
 
@@ -101,20 +106,24 @@ class MeshNode(
         if (prior != null) return@live prior.packet.copy(hops = p.hops) == p
         if (p.source == id || (p.hops == 1) != (p.source == peer)) return@live false
         val count = count()
-        if (count >= MAX_PACKETS || (p.kind == Kind.PROBE && count >= MAX_PACKETS - ACK_RESERVE)) {
+        if (count >= MAX_PACKETS || (p.kind in listOf(Kind.PROBE, Kind.MESSAGE) && count >= MAX_PACKETS - ACK_RESERVE)) {
             return@live false
         }
-        if (p.destination == id && p.kind == Kind.ACK) {
+        if (p.destination == id && p.kind in listOf(Kind.MESSAGE, Kind.SIGNED_ACK)) {
+            val content = security?.open(p) ?: return@live false
+            if (p.kind == Kind.SIGNED_ACK && content != "stored") return@live false
+        }
+        if (p.destination == id && p.kind in listOf(Kind.ACK, Kind.SIGNED_ACK)) {
             val original = get(p.body) ?: return@live false
             val probe = original.packet
-            if (probe.kind != Kind.PROBE || probe.source != id || probe.destination != p.source ||
+            if (probe.kind != (if (p.kind == Kind.ACK) Kind.PROBE else Kind.MESSAGE) || probe.source != id || probe.destination != p.source ||
                 probe.created != p.created || probe.expires != p.expires || probe.limit != p.limit) return@live false
             put(original.copy(receipt = true))
         }
         put(Entry(p, mapOf(peer to KNOWN)))
-        if (p.destination == id && p.kind == Kind.PROBE) {
-            val ack = Packet(UUID.randomUUID(), Kind.ACK, id, p.source, p.created, p.expires, 0, p.limit, p.id)
-            put(Entry(ack))
+        if (p.destination == id && p.kind in listOf(Kind.PROBE, Kind.MESSAGE)) {
+            val ack = Packet(UUID.randomUUID(), if (p.kind == Kind.MESSAGE) Kind.SIGNED_ACK else Kind.ACK, id, p.source, p.created, p.expires, 0, p.limit, p.id)
+            put(Entry(if (ack.kind == Kind.ACK) ack else ack.copy(sealed = requireNotNull(security).seal(ack, "stored"))))
         }
         true
     }

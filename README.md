@@ -2,21 +2,25 @@
 
 [Project website and Android APK download](https://soham1250.github.io/OffGrid/)
 
-OffGrid is an OpenAI × GeeksforGeeks hackathon project building **Relay**, an offline text messenger for Android 12 and later. It is designed for situations where nearby people can reach each other over Bluetooth but have no usable internet connection. Relay uses Bluetooth Low Energy (BLE) and requires no account, server, or Wi-Fi connection.
+OffGrid is an OpenAI × GeeksforGeeks hackathon project building **OffGrid**, an offline text messenger for Android 12 and later. It is designed for situations where nearby people can reach each other over Bluetooth but have no usable internet connection. OffGrid uses Bluetooth Low Energy (BLE) and requires no account, server, or Wi-Fi connection.
 
 The goal is private store-and-forward messaging. If A and C are out of Bluetooth range of each other, B can carry a packet until C comes within range. The mesh prototype caps retries, expires old packets and suppresses duplicates. Marking a private message delivered will require an authenticated acknowledgement from C.
 
 ## Current status
 
-The development build supports encrypted direct sessions and a separate foreground **Mesh test**. In mesh test mode, A can queue a generated probe for C, B can store it across an app restart and carry it to C, and the receipt can travel back through B. Both screens require consent to forwarding, including on upgrade from the direct-only preview. Download the Phase 2 debug APK from the project website for the three-phone test.
+The Phase 3 preview adds encrypted, signed private messages and recipient-signed receipts to the foreground Bluetooth mesh. On A and C, open **Mesh test**, copy each public contact card and transfer it offline (for example as a local file). Paste the peer’s card and compare the displayed fingerprint with the peer’s own fingerprint over an independent trusted channel. Confirm on both phones. B needs only mesh participation. Select the verified destination by its routing ID, enter up to 1,024 UTF-8 bytes and tap **Send encrypted mesh message**. Use the successive A–B, B–C, B–A encounters described below. C displays the opened message. A shows **Delivered** only after validating C’s receipt. The public probe test remains available.
 
-Direct sessions exchange fresh RSA-3072 public keys. Compare the entire session fingerprint on both devices and confirm it on each before sending. Relay then uses RSA-OAEP-256 to wrap an AES-256-GCM content key and signs each packet with a separate RSA-3072 key. Session keys stay in memory, and a reconnect requires a fresh fingerprint check. Use test data for this prototype. The two-phone hardware check and Phase 3 security review remain open.
+The public probe mode also supports the Phase 2 relay demonstration. In mesh test mode, A can queue a generated probe for C, B can store it across an app restart and carry it to C, and the receipt can travel back through B. Both screens require consent to forwarding, including on upgrade from the direct-only preview. Download the Phase 3 debug APK from the project website for the three-phone test.
+
+Direct sessions exchange fresh RSA-3072 public keys. Compare the entire session fingerprint on both devices and confirm it on each before sending. OffGrid then uses RSA-OAEP-256 to wrap an AES-256-GCM content key and signs each packet with a separate RSA-3072 key. Session keys stay in memory, and a reconnect requires a fresh fingerprint check. Use test data for this prototype. The two-phone hardware check and Phase 3 security review remain open.
 
 On two Android 14 emulators, the pre-mesh preview passed the Bluetooth enable prompt, participation gate and withdrawal, fingerprint confirmation on both devices, exact receipt of a 1,784-byte encrypted UTF-8 test message, and an encrypted reply. Reconnecting required both devices to confirm a fresh fingerprint.
 
 On December 10, 2026, three Android 14 emulator instances shared a Netsim radio in airplane mode with Wi-Fi off. Only A–B, B–C and B–A encounters were opened. B stored probe `967f7a93` at one hop and retained it after a process restart. C received it at two hops. A showed **Test receipt returned (unverified)** after reconnecting with B. A repeated B–C encounter left C with one probe and one receipt. This was a controlled virtual topology. Physical range and handset behavior still require the three-phone test below.
 
-The Windows **OffGrid** launcher prepares two emulators for manual testing. The Android app itself is **Relay**. Both emulators use the app's BLE code with a shared virtual radio.
+To repeat the Phase 3 automated test, build both APKs with `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`, boot three dedicated Android 14 emulators on a shared Netsim endpoint and run `./tools/test-private-mesh.ps1 -a emulator-5570 -b emulator-5572 -c emulator-5574` from the repository root. Use your actual emulator serials. The harness installs the APKs, enables airplane mode and Bluetooth, disables Wi-Fi and uses test instrumentation to move public cards and verify the packet at each checkpoint. Bluetooth encounters use the app’s normal host/find controls.
+
+The Windows **OffGrid** launcher prepares two emulators for manual testing. The Android app is also named **OffGrid**. Both emulators use the app's BLE code with a shared virtual radio.
 
 ## Roadmap
 
@@ -25,7 +29,7 @@ The Windows **OffGrid** launcher prepares two emulators for manual testing. The 
 | 0. Bootstrap | Android and Compose foundation, Bluetooth capability and permission checks, and a pure Kotlin transport contract with an in-memory fake. | Implemented |
 | 1. Direct BLE | Discover and connect two phones, exchange test text, fragment and reassemble long UTF-8 messages, and reconnect after a drop. The pre-mesh update adds onboarding and encrypted direct test sessions. | Implemented. Physical phones still pending. |
 | 2. Mesh | Store and forward generated probes and recipient test receipts, with a Room queue, bounded inventory sync, deduplication, and expiry. | Implemented for foreground encounters. Three-phone hardware demonstration pending. |
-| 3. Security | Verify contacts offline, protect keys, encrypt private messages, and authenticate acknowledgements. Test tampering and replay before enabling private chat. | Planned |
+| 3. Security | Verify contacts offline, protect keys, encrypt private messages, and authenticate acknowledgements. Test tampering and replay before enabling private chat. | Prototype implemented; independent review pending |
 | 4. UX and reliability | Add chat, nearby peers, and observed diagnostics. Exercise permission changes, Bluetooth toggles, and screen-off behavior with a user-started foreground service. Signed public SOS is optional if the core is stable. | Planned |
 | 5. Submission | Package the APK, document a reproducible offline demo, report measured results and limitations, and prepare the hackathon pitch. | Planned |
 
@@ -85,26 +89,26 @@ The debug APK is written to app/build/outputs/apk/debug/app-debug.apk. To instal
 
 ## Manual acceptance on Android
 
-1. On a fresh install, launch Relay on a BLE-capable Android 12+ phone. Verify that the home screen explains offline messaging and waits for a tap before requesting Nearby devices access.
-2. Tap **Allow Nearby devices** and deny access. Verify that Relay stays on the permission state. If Android stops offering the permission dialog after repeated denial, use **Open app settings** and grant Nearby devices access there. Return to Relay and verify that it refreshes.
-3. With permission granted, turn Bluetooth off. Tap **Turn on Bluetooth**, decline Android's prompt, and verify Relay remains blocked. Tap again and accept. Toggle Bluetooth from Quick Settings while Relay is visible and confirm that the status follows the radio.
-4. Revoke Nearby devices access in Android settings and return to Relay. Verify that it again asks for permission. On a device that reports no BLE hardware or no BLE advertising support, verify the corresponding capability state if such a device is available.
+1. On a fresh install, launch OffGrid on a BLE-capable Android 12+ phone. Verify that the home screen explains offline messaging and waits for a tap before requesting Nearby devices access.
+2. Tap **Allow Nearby devices** and deny access. Verify that OffGrid stays on the permission state. If Android stops offering the permission dialog after repeated denial, use **Open app settings** and grant Nearby devices access there. Return to OffGrid and verify that it refreshes.
+3. With permission granted, turn Bluetooth off. Tap **Turn on Bluetooth**, decline Android's prompt, and verify OffGrid remains blocked. Tap again and accept. Toggle Bluetooth from Quick Settings while OffGrid is visible and confirm that the status follows the radio.
+4. Revoke Nearby devices access in Android settings and return to OffGrid. Verify that it again asks for permission. On a device that reports no BLE hardware or no BLE advertising support, verify the corresponding capability state if such a device is available.
 5. On a supported phone, enable airplane mode, leave Wi-Fi off, enable Bluetooth manually and repeat the readiness checks. In Android Studio, inspect the **Merged Manifest** for the debug variant and verify that it contains no INTERNET permission.
 6. Tap **Not now** on the mesh participation card and verify that Host and Find stay hidden. Tap **Accept and continue** to unlock them. Tap **Withdraw mesh participation** to stop the session and restore the gate.
 
 ## Two-device Bluetooth test
 
-1. Install the same debug APK on both devices. Enable airplane mode, leave Wi-Fi off, turn Bluetooth on, grant Nearby devices access, and accept mesh participation in Relay.
-2. Tap **Host connection** on A. Wait for **Advertising Relay over BLE**, then tap **Find host** on B. Compare all fingerprint groups across both screens. Tap **Fingerprints match** on A only and check that messaging stays locked until B also confirms. If the fingerprints differ, stop the session.
+1. Install the same debug APK on both devices. Enable airplane mode, leave Wi-Fi off, turn Bluetooth on, grant Nearby devices access, and accept mesh participation in OffGrid.
+2. Tap **Host connection** on A. Wait for **Advertising OffGrid over BLE**, then tap **Find host** on B. Compare all fingerprint groups across both screens. Tap **Fingerprints match** on A only and check that messaging stays locked until B also confirms. If the fingerprints differ, stop the session.
 3. Once both show **Encrypted connection ready**, send a short test message from each device. Check the exact text under **Last received** on the opposite screen. Tap **Use long sample** and send again. Check that the accents and emoji arrive intact.
-4. Tap **Stop session** on A, then **Host connection** again. Wait for B to reconnect while Relay remains visible. Compare and confirm the fresh fingerprint before sending another message.
+4. Tap **Stop session** on A, then **Host connection** again. Wait for B to reconnect while OffGrid remains visible. Compare and confirm the fresh fingerprint before sending another message.
 5. To exercise an abrupt radio drop, switch Bluetooth off on A from Quick Settings, then turn it back on and tap **Host connection** again. B can recognize the same host activity even if its Bluetooth address changes. If A's activity has restarted or B's retries expire, tap **Find host** on B to scan again.
 
 ### OffGrid launcher on Windows
 
-Double-click `OffGrid.cmd` and press **Simulate**. OffGrid stops any running `Relay_A` and `Relay_B` instances, cold boots both with visible windows, installs the existing debug APK, and opens Relay. It grants Nearby devices permissions on the emulators, enables Bluetooth, and leaves Wi-Fi off in airplane mode. When OffGrid says **Ready**, complete Relay's participation prompt and start with step 2 above.
+Double-click `OffGrid.cmd` and press **Simulate**. OffGrid stops any running `Relay_A` and `Relay_B` instances, cold boots both with visible windows, installs the existing debug APK, and opens OffGrid. It grants Nearby devices permissions on the emulators, enables Bluetooth, and leaves Wi-Fi off in airplane mode. When OffGrid says **Ready**, complete OffGrid's participation prompt and start with step 2 above.
 
-OffGrid reuses the virtual devices under `.relay-avd` when present. Otherwise, create two Android 14 Google APIs AVDs in Android Studio Device Manager named `Relay_A` and `Relay_B`. Install Android Emulator and Platform-Tools through SDK Manager. If the APK is missing or you changed Relay's code, build it with `.\gradlew.bat :app:assembleDebug`. Cold boot skips snapshots and preserves emulator data.
+OffGrid reuses the virtual devices under `.relay-avd` when present. Otherwise, create two Android 14 Google APIs AVDs in Android Studio Device Manager named `Relay_A` and `Relay_B`. Install Android Emulator and Platform-Tools through SDK Manager. If the APK is missing or you changed OffGrid's code, build it with `.\gradlew.bat :app:assembleDebug`. Cold boot skips snapshots and preserves emulator data.
 
 ### Manual emulator setup
 
@@ -122,16 +126,16 @@ Start-Process $emulator -ArgumentList '@Relay_B','-port','5556','-no-snapshot','
 & $adb -s emulator-5556 install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Netsim emulates the radio and Relay uses the same Android BLE code on both devices. Repeat the procedure on two physical Android phones to verify hardware behavior. JVM tests cover the frame codec, in-memory transport, encryption round trips, tampering, wrong keys, and replay rejection.
+Netsim emulates the radio and OffGrid uses the same Android BLE code on both devices. Repeat the procedure on two physical Android phones to verify hardware behavior. JVM tests cover the frame codec, in-memory transport, encryption round trips, tampering, wrong keys, and replay rejection.
 
 ## Three-device mesh test
 
 Use the same locally built APK on three Android 12+ phones. The two-emulator launcher still runs the direct-link demo. For a virtual mesh demo, start a third distinct AVD on the same Netsim endpoint and record the result as emulated Bluetooth.
 
-1. Enable airplane mode, leave Wi-Fi off, enable Bluetooth, grant Nearby devices access and accept the forwarding prompt on each phone. Tap **Open mesh test** and keep Relay visible during each encounter. Read C's eight-digit hexadecimal **My routing ID**. Check that the three routing IDs differ.
+1. Enable airplane mode, leave Wi-Fi off, enable Bluetooth, grant Nearby devices access and accept the forwarding prompt on each phone. Tap **Open mesh test** and keep OffGrid visible during each encounter. Read C's eight-digit hexadecimal **My routing ID**. Check that the three routing IDs differ.
 2. Put A and C outside each other's BLE range for a physical test. With B absent, host on C and scan from A to check that discovery times out. Record that check and the placement. For a controlled demonstration in the same room or on Netsim, enable only the link named in each step and label the topology as controlled.
 3. On A, enter C's routing ID, tap **Queue test probe** and note the displayed probe ID. Start **Host mesh link** on A, then **Find mesh host** on B. Look for that ID with **Stored for relay** and one hop on B. A should still show **Awaiting test receipt**.
-4. Stop sessions on both devices. Force-stop Relay on B in Android settings and reopen it. Return to **Open mesh test** and verify that B still has the same routing ID and probe. Leave A disconnected.
+4. Stop sessions on both devices. Force-stop OffGrid on B in Android settings and reopen it. Return to **Open mesh test** and verify that B still has the same routing ID and probe. Leave A disconnected.
 5. Host on C and find it from B. Check **Received test probe** with the same ID and two hops on C. Wait for the receipt count on B to increase. Stop both sessions.
 6. Host on A and find it from B. A should show **Test receipt returned (unverified)** for that probe. Repeat the encounters and check that C still lists one copy. Record the probe ID, hop counts, phone models, Android versions and any failures.
 
